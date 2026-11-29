@@ -2,15 +2,19 @@
 """GTC token tool for agents. Lives in the token root next to validate.py.
   init                       write TOKENS.md + the pointer block in the project's CLAUDE.md and AGENTS.md
   map                        rewrite TOKENS.md (validate.py also does this when TOKENS.md exists)
+  find <word> [<word> ...]   every token whose line holds all the words: path, value per mode, the app's own name for it
+                             (--border, border-border), use count. Words: a name, a CSS variable or a hex
   get <path>                 file, type, modes, resolved value, what aliases it, where CSS uses it
   set <path[@mode]> <value> [<path[@mode]> <value> ...] [--type T] [--no-build]
-                             change or create tokens, then validate, rewrite TOKENS.md, npm run tokens (else build) - one call
+                             change or create tokens, then validate, rewrite TOKENS.md, npm run tokens (else build) - one call.
+                             A raw value on a theme/component token is stored as a global step for you. Prints every token
+                             that moved (old -> new per mode), the app names it reaches and how many uses
                              a brand is a mode of a global token: set global.color.brand.3@ocean '#0e7490'
   rm <path>                  delete a token; refused while a token or CSS still uses it
   sweep                      delete inline style overrides on components that pin a token's old value
                              (left by `set`, or by a CSS edit since TOKENS.md was written); nothing else
 Exit: 0 ok, 1 refused or invalid (files untouched), 2 build failed (tokens written)."""
-import json, re, sys, pathlib, subprocess
+import json, os, re, sys, pathlib, subprocess, collections
 
 ROOT = pathlib.Path(__file__).resolve().parent
 PROJECT = ROOT.parent
@@ -22,11 +26,8 @@ REF = re.compile(r"^\{([^}]+)\}$")
 BRAND = re.compile(r"^[a-z][a-z0-9-]*$")
 THEME_MODES = {"light", "dark", "high-contrast"}
 SIZE_MODES = {"2xsmall", "xsmall", "small", "medium", "large", "xlarge", "2xlarge"}
-BLOCK = f"""<!-- gtc-tokens -->
-Design tokens (GTC) live in {REL}/. Read {REL}/TOKENS.md first: which token each CSS selector uses, then every token and value, component tokens first.
-Change tokens only with `python3 {REL}/gtc.py set <path>[@mode] <value> ...` (validates, rebuilds, one call). Never hand-edit {REL}/**/*.json, validate.py or gtc.py.
-Run `python3 {REL}/gtc.py sweep` only when `set` reports inline overrides that pin the old value, or after a CSS edit.
-<!-- /gtc-tokens -->"""
+SKIP_DIRS = {"node_modules", "dist", "build", "out", ".next", ".git"}  # build output repeats every class
+SRC = {".css", ".tsx", ".jsx", ".ts", ".js", ".html", ".htm", ".vue", ".svelte", ".astro"}
 
 
 def leaves(node, path=()):
@@ -83,7 +84,7 @@ def css_rules(idx):
     names = {"--" + p.replace(".", "-"): p for p in idx}
     out = []
     for f in sorted(PROJECT.rglob("*.css")):
-        if "node_modules" in f.parts or ROOT in f.parents:
+        if SKIP_DIRS & set(f.parts) or ROOT in f.parents:
             continue
         text = re.sub(r"/\*.*?\*/", "", f.read_text(errors="ignore"), flags=re.S)
         for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", text):
@@ -103,6 +104,98 @@ def css_rules(idx):
 
 def css_usage(idx):
     return [f"{sel}  " + " · ".join(f"{p}: {v}" for p, v in decls) for sel, decls in css_rules(idx)]
+
+
+def reach(idx):
+    # -> {token path: {"names": app names for it, "uses": n, "files": n}}
+    # ponytail: text search, not a class resolver. An app name is `--x: var(--token)` in CSS. A use is --token anywhere
+    # outside a custom-property definition, or a utility class ending in -x (bg-x, hover:text-x/90). Counts are a guide.
+    names = {"--" + p.replace(".", "-"): p for p in idx}
+    texts = []
+    for d, dirs, files in os.walk(PROJECT):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and pathlib.Path(d, x) != ROOT]
+        texts += [(f, pathlib.Path(d, f).read_text(errors="ignore")) for f in files if pathlib.Path(f).suffix in SRC]
+    out = collections.defaultdict(lambda: {"names": [], "uses": 0, "files": 0})
+    alias = {}
+
+    def definition(m):
+        inner = re.findall(r"var\((--[\w-]+)\)", m[2])
+        if m[1] not in names and len(inner) == 1 and inner[0] in names:
+            alias[m[1][2:]] = names[inner[0]]
+            out[names[inner[0]]]["names"].append(m[1])
+        return ""
+
+    texts = [(f, re.sub(r"(--[\w-]+)\s*:\s*([^;{}]+)", definition, t) if f.endswith(".css") else t) for f, t in texts]
+    cls = re.compile(r"(?<![\w-])(?:[^\s\"'`:]+:)*[a-z]+-(" + "|".join(sorted(map(re.escape, alias), key=len, reverse=True)) + r")(?:/[\w\[\].%]+)?(?![\w-])") if alias else None
+    for _, t in texts:
+        seen = collections.Counter(names[m] for m in re.findall(r"--[\w-]+", t) if m in names)
+        if cls:
+            seen.update(alias[m] for m in cls.findall(t))
+            seen.update(alias[m] for m in re.findall(r"var\(--([\w-]+)\)", t) if m in alias)
+        for p, c in seen.items():
+            out[p]["uses"] += c
+            out[p]["files"] += 1
+    return out
+
+
+def used(r):
+    return (" ".join(r["names"]) + " · " if r["names"] else "") + (f"{r['uses']} uses in {r['files']} files" if r["uses"] else "0 uses")
+
+
+def default_mode(n):
+    ms = set(modes(n))
+    return "light" if ms & THEME_MODES else "medium" if ms & SIZE_MODES else ""
+
+
+def show(idx, p):
+    # value per mode with what it resolves to; the first one is the default and says which mode that is
+    n = idx[p][1]
+    one = lambda label, v, m: (label + " " if label else "") + fmt(v) + (f" = {fmt(r)}" if fmt(r := resolve(idx, p, m)) != fmt(v) else "")
+    d = default_mode(n)
+    return " · ".join([one(d and f"{d} (default)", n["$value"], None)] + [one(m, v, m) for m, v in modes(n).items() if m != d])
+
+
+def block(idx):
+    rc = reach(idx)
+    theme = [p for p in idx if p.startswith("theme.")]
+    pick = [p for p in theme if rc[p]["names"]] or theme
+    roles = ", ".join(p + (f" ({' '.join(rc[p]['names'])})" if rc[p]["names"] else "") for p in pick[:40])
+    comp = [p for p in idx if p.startswith("component.")]
+    props = " ".join(k for k, _ in collections.Counter(p.rsplit(".", 1)[1] for p in comp).most_common(10))
+    eg = next((p for p in comp if ".button." in p), comp[0] if comp else "component.button.size")
+    return f"""<!-- gtc-tokens -->
+Design tokens (GTC) live in {REL}/. A styling change is one call: `python3 {REL}/gtc.py set <path>[@mode] <value> [<path> <value> ...]`.
+The value is raw ('#7c3aed', 45px) or an alias ({{global.x}}). `set` validates, rebuilds the CSS, and prints every token that moved (old -> new per mode), the app names it reaches and the use count. That receipt is the check: do not grep to confirm it. No @mode sets the default (light / medium); @dark, @small, @large set that mode only.
+Colors: {roles}{" ..." if len(pick) > 40 else ""}.
+One component's {props}: component.<name>.<property>, e.g. {eg}.
+Path unknown: `python3 {REL}/gtc.py find <word> ...` (a name, a CSS variable or a hex). Do not read {REL}/TOKENS.md whole. If the receipt says 0 uses, that style is set in the component's own file.
+Never hand-edit {REL}/**/*.json, validate.py or gtc.py. Run `python3 {REL}/gtc.py sweep` only when `set` reports inline overrides.
+<!-- /gtc-tokens -->"""
+
+
+def home(idx, path, v):
+    # global step for a raw value given to a theme/component token: one that already holds the value, else a new key in
+    # the group this token (or a sibling) aliases, when that group's keys are its values (a hex, or N for Npx).
+    # ponytail: a named ramp (brand.3) is not extended by guessing; that still takes an explicit global path
+    sibs = [path] if path in idx else [p for p in idx if p.rsplit(".", 1)[0] == path.rsplit(".", 1)[0]]
+    target = next((r for p in sibs for r in refs(idx[p][1]) if r in idx), None)
+    typ = idx[target][1].get("$type") if target else guess_type(v, idx)
+    want = norm(f"{v}px" if isinstance(v, (int, float)) and typ == "dimension" else v)
+    same = [p for p, (_, n) in idx.items() if p.startswith("global.") and not modes(n) and norm(n["$value"]) == want and n.get("$type") in (typ, None)]
+    if same:
+        return min(same, key=lambda p: p.rsplit(".", 1)[0] != (target or "").rsplit(".", 1)[0])
+    groups = collections.defaultdict(list)
+    for p, (_, n) in idx.items():
+        if p.startswith("global."):
+            groups[p.rsplit(".", 1)[0]].append((p.rsplit(".", 1)[1], n["$value"]))
+    hexv, px = re.fullmatch(r"#([0-9a-f]{6}|[0-9a-f]{8})", want), re.fullmatch(r"(\d+(?:\.\d+)?)px", want)
+    for group in sorted(groups, key=lambda g: g != (target or "").rsplit(".", 1)[0]):  # the group it aliases today first
+        kids = groups[group]
+        if hexv and all(norm(val) == "#" + k for k, val in kids):
+            return f"{group}.{hexv[1]}"
+        # a size goes to the scale the token already uses, never to another one (border widths, radii)
+        if px and target and group == target.rsplit(".", 1)[0] and all(val == f"{k[:1] + k[1:].replace('-', '.')}px" for k, val in kids):
+            return f"{group}.{px[1].replace('.', '-')}"
 
 
 # --- inline overrides: style="" on a component that repeats a token's value, so it pins that value when the token moves
@@ -262,6 +355,7 @@ def init():
     for f, t in load()[0].items():
         f.write_text(dump(t) + "\n")  # gtc.py's own format, so the first set is a one-line diff
     msg = write_map()
+    BLOCK = block(load()[1])
     for name in ("CLAUDE.md", "AGENTS.md"):
         f = PROJECT / name
         old = f.read_text() if f.exists() else ""
@@ -269,6 +363,26 @@ def init():
         new = pat.sub(lambda _: BLOCK, old) if pat.search(old) else (old.rstrip() + "\n\n" if old.strip() else "") + BLOCK + "\n"
         f.write_text(new)
     return msg + "; pointer block in CLAUDE.md, AGENTS.md"
+
+
+def cmd_find(words):
+    # ponytail: plain substring AND over one line per token; add ranking if projects outgrow it
+    _, idx = load()
+    rc = reach(idx)
+    twins = collections.defaultdict(list)
+    for p in idx:
+        if p.startswith("theme."):
+            twins[fmt(resolve(idx, p))].append(p)
+    lines = []
+    for p in sorted(idx, key=lambda p: ("component", "theme", "global").index(p.split(".")[0])):
+        also = [t for t in twins.get(fmt(resolve(idx, p)), []) if t != p] if p.startswith("theme.") else []
+        lines.append(f"{p}  {show(idx, p)}" + ("" if p.startswith("global.") else f"  | {used(rc[p])}")
+                     + (f"  | other roles at this value: {', '.join(also)}" if 0 < len(also) <= 3 else ""))
+    hits = [l for l in lines + css_usage(idx) if all(w.lower() in l.lower() for w in words)]
+    print(f"{len(hits)} match {' '.join(words)}:" if hits else f"no token holds all of: {' '.join(words)}. Try one word: a component, a role, a CSS variable or a hex.")
+    print("\n".join(hits[:40]) + (f"\n... {len(hits) - 40} more, add a word" if len(hits) > 40 else ""))
+    if hits:
+        print(f"Change: python3 {REL}/gtc.py set <path>[@mode] <raw value or {{alias}}> ...  (no @mode = the default; it reports what moved)")
 
 
 def fail(msg, code=1):
@@ -305,8 +419,16 @@ def cmd_set(args):
     old_rules = map_rules() or css_rules(old_idx)
     trees, idx = load()
     before = {f: f.read_text() for f in trees}
-    dirty, done = set(), []
+    dirty, done, ops = set(), [], []
     for key, raw in zip(args[::2], args[1::2]):
+        v = parse(raw)
+        g = None if key.startswith("global.") or (isinstance(v, str) and REF.match(v)) else home(idx, key.partition("@")[0], v)
+        if g:
+            if g not in idx and all(o[0] != g for o in ops):
+                ops.append((g, raw))
+            raw = "{" + g + "}"
+        ops.append((key, raw))
+    for key, raw in ops:
         path, _, mode = key.partition("@")
         v = parse(raw)
         glob = path.startswith("global.")
@@ -322,8 +444,8 @@ def cmd_set(args):
                  "If it is a new theme mode (not a brand): this tool does not support one yet; stop and report it.\n"
                  "Either way, do not combine modes ('ocean-dark') or edit validate.py or gtc.py.")
         if not path.startswith("global.") and not (isinstance(v, str) and REF.match(v)):
-            fail(f"refused: raw value {raw} in {path}. theme/component only alias. Add it to global first, e.g.\n"
-                 f"  python3 {REL}/gtc.py set global.color.<ramp>.<step> {raw} {key} {{global.color.<ramp>.<step>}}")
+            fail(f"refused: raw value {raw} in {path}: no global group is keyed by its values, so the step needs a name. Add it to global first, e.g.\n"
+                 f"  python3 {REL}/gtc.py set global.<group>.<step> {raw} {key} {{global.<group>.<step>}}")
         if path.startswith("global.") and isinstance(v, str) and REF.match(v):
             fail(f"refused: {path} is global; global holds raw values, never aliases")
         if path in idx:
@@ -380,6 +502,21 @@ def cmd_set(args):
     else:
         note = ""
     out = " · ".join(f"{k} = {fmt(resolve(idx, k.partition('@')[0], k.partition('@')[2] or None))}" for k in done)
+    rc, moved, kept = reach(idx), [], []
+    for p in sorted(idx, key=lambda p: ("component", "theme", "global").index(p.split(".")[0])):
+        n, o = idx[p][1], old_idx.get(p)
+        for m in dict.fromkeys([None, *modes(n)]):
+            if m is not None and m == default_mode(n):
+                continue
+            new, was = fmt(resolve(idx, p, m)), fmt(resolve(old_idx, p, m)) if o else None
+            label = f"{p} {m or default_mode(n)}".rstrip()
+            if new != was:
+                moved.append(f"  {label}: {was + ' -> ' if o else 'new, '}{new}" + ("" if p.startswith("global.") else f"  | {used(rc[p])}")
+                             + ("" if o or p.startswith("global.") or rc[p]["uses"] else ": a new token, no class or CSS rule reads it yet"))
+            elif p in {k.partition("@")[0] for k in done}:
+                kept.append(f"{label} {new}")
+    note = ("\nmoved:\n" + "\n".join(moved[:14]) + (f"\n  ... {len(moved) - 14} more" if len(moved) > 14 else "") if moved else "\nnothing moved") \
+        + ("\nunchanged: " + ", ".join(kept[:6]) if kept else "") + note
     pkg = PROJECT / "package.json"
     scripts = json.loads(pkg.read_text()).get("scripts", {}) if pkg.exists() else {}
     script = "tokens" if "tokens" in scripts else "build"  # tokens: just regenerate tokens.css, not the whole app
@@ -471,6 +608,23 @@ def selftest():
                 '<div class="btn"></div>\n<ui-card></ui-card>\n')
         assert got == want, got
         assert (PROJECT / "page.css").read_text().count("#8e90f5") == 1  # CSS never touched by sweep
+        import io, contextlib
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            cmd_find(["theme", "BRAND"])
+        assert "theme.y.brand  {global.x.a} = #8e90f5  | 1 uses in 1 files" in out.getvalue() and "2 match" in out.getvalue(), out.getvalue()
+        # app names and uses: a bridge variable, a utility class on it; a longer name sharing the suffix is not counted
+        (PROJECT / "b.css").write_text(":root { --primary: var(--theme-y-brand); --color-primary: var(--primary); }")
+        (PROJECT / "q.tsx").write_text('<a className="hover:bg-primary/90 text-sidebar-primary" />')
+        r = reach(idx)["theme.y.brand"]
+        assert r == {"names": ["--primary"], "uses": 2, "files": 2}, r
+        # raw value on a theme token: reuse the global step that holds it; else a new key where keys are values; never guess a named ramp
+        assert home(idx, "theme.y.brand", "#D4D4D4") == "global.x.b" and home(idx, "theme.y.brand", "#123456") is None
+        fake = {"global.c.aaaaaa": (None, {"$type": "color", "$value": "#aaaaaa"}), "global.u.8": (None, {"$type": "dimension", "$value": "8px"}),
+                "theme.t.x": (None, {"$type": "color", "$value": "{global.c.aaaaaa}"}), "component.b.size": (None, {"$type": "dimension", "$value": "{global.u.8}"})}
+        assert home(fake, "theme.t.x", "#7C3AED") == "global.c.7c3aed" and home(fake, "theme.t.new", "#abc") == "global.c.aabbcc"
+        assert home(fake, "component.b.size", 45) == "global.u.45" and home(fake, "component.b.size", "8px") == "global.u.8"
+        fake |= {"global.u.-4": (None, {"$type": "dimension", "$value": "-4px"}), "global.w.1": (None, {"$type": "dimension", "$value": "1px"})}
+        assert home(fake, "component.b.size", "11.25px") == "global.u.11-25" and home(fake, "component.new.size", "3px") is None and home(fake, "theme.t.x", "oklch(0.5 0.1 200)") is None
     print("ok: selftest")
 
 
@@ -480,6 +634,8 @@ if __name__ == "__main__":
         cmd_set(a[1:])
     elif a[:1] == ["get"] and len(a) == 2:
         cmd_get(a[1])
+    elif a[:1] == ["find"] and len(a) > 1:
+        cmd_find(a[1:])
     elif a[:1] == ["rm"] and len(a) == 2:
         cmd_rm(a[1])
     elif a[:1] == ["sweep"]:
