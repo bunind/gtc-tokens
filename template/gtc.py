@@ -8,7 +8,9 @@
   set <path[@mode]> <value> [<path[@mode]> <value> ...] [--type T] [--no-build]
                              change or create tokens, then validate, rewrite TOKENS.md, npm run tokens (else build) - one call.
                              A raw value on a theme/component token is stored as a global step for you. Prints every token
-                             that moved (old -> new per mode), the app names it reaches and how many uses
+                             that moved (old -> new per mode), the app names it reaches and how many uses, then the theme roles
+                             that held the old value and stayed. No @mode = the default mode, plus the size modes that
+                             held the same value; @mode = that mode only
                              a brand is a mode of a global token: set global.color.brand.3@ocean '#0e7490'
   rm <path>                  delete a token; refused while a token or CSS still uses it
   sweep                      delete inline style overrides on components that pin a token's old value
@@ -165,7 +167,7 @@ def block(idx):
     eg = next((p for p in comp if ".button." in p), comp[0] if comp else "component.button.size")
     return f"""<!-- gtc-tokens -->
 Design tokens (GTC) live in {REL}/. A styling change is one call: `python3 {REL}/gtc.py set <path>[@mode] <value> [<path> <value> ...]`.
-The value is raw ('#7c3aed', 45px) or an alias ({{global.x}}). `set` validates, rebuilds the CSS, and prints every token that moved (old -> new per mode), the app names it reaches and the use count. That receipt is the check: do not grep to confirm it. No @mode sets the default (light / medium); @dark, @small, @large set that mode only.
+The value is raw ('#7c3aed', 45px) or an alias ({{global.x}}). `set` validates, rebuilds the CSS, and prints every token that moved (old -> new per mode), the app names it reaches and the use count. That receipt is the check: do not grep to confirm it. No @mode sets the default (light / medium), and sizes that held the same value move with it; @dark, @medium, @small, @large set that mode only. The receipt also lists other roles that held the old value and stayed: set those too when the request covers what they style.
 Colors: {roles}{" ..." if len(pick) > 40 else ""}.
 One component's {props}: component.<name>.<property>, e.g. {eg}.
 Path unknown: `python3 {REL}/gtc.py find <word> ...` (a name, a CSS variable or a hex). Do not read {REL}/TOKENS.md whole. If the receipt says 0 uses, that style is set in the component's own file.
@@ -182,8 +184,9 @@ def home(idx, path, v):
     typ = idx[target][1].get("$type") if target else guess_type(v, idx)
     want = norm(f"{v}px" if isinstance(v, (int, float)) and typ == "dimension" else v)
     same = [p for p, (_, n) in idx.items() if p.startswith("global.") and not modes(n) and norm(n["$value"]) == want and n.get("$type") in (typ, None)]
-    if same:
-        return min(same, key=lambda p: p.rsplit(".", 1)[0] != (target or "").rsplit(".", 1)[0])
+    own = [p for p in same if p.rsplit(".", 1)[0] == (target or "").rsplit(".", 1)[0]]
+    if own or (same and typ != "dimension"):
+        return (own or same)[0]
     groups = collections.defaultdict(list)
     for p, (_, n) in idx.items():
         if p.startswith("global."):
@@ -196,6 +199,7 @@ def home(idx, path, v):
         # a size goes to the scale the token already uses, never to another one (border widths, radii)
         if px and target and group == target.rsplit(".", 1)[0] and all(val == f"{k[:1] + k[1:].replace('-', '.')}px" for k, val in kids):
             return f"{group}.{px[1].replace('.', '-')}"
+    return same[0] if same else None  # a radius of 0 borrows global.border.0 only when its own scale has named steps
 
 
 # --- inline overrides: style="" on a component that repeats a token's value, so it pins that value when the token moves
@@ -413,14 +417,21 @@ def cmd_set(args):
     typ = args[args.index("--type") + 1] if "--type" in args else None
     build = "--no-build" not in args
     args = [a for i, a in enumerate(args) if a not in ("--type", "--no-build") and (i == 0 or args[i - 1] != "--type")]
+    for i in [i for i, a in enumerate(args) if a.startswith("@") and i][::-1]:  # `path @dark v` = `path@dark v`
+        args[i - 1:i + 1] = [args[i - 1] + args[i]]
     if not args or len(args) % 2:
-        fail("usage: gtc.py set <path>[@mode] <value> [<path>[@mode] <value> ...] [--type T] [--no-build]")
+        fail("usage: gtc.py set <path>[@mode] <value> [<path>[@mode] <value> ...] [--type T] [--no-build]\n"
+             + (f"{args[-1]} has no value. The shell drops an unquoted # and everything after it: quote the value, e.g. set {args[-1]} '#7c3aed'" if args else ""))
     _, old_idx = load()
     old_rules = map_rules() or css_rules(old_idx)
     trees, idx = load()
     before = {f: f.read_text() for f in trees}
     dirty, done, ops = set(), [], []
     for key, raw in zip(args[::2], args[1::2]):
+        p = key.partition("@")[0]
+        kin = idx.get(p) or next((idx[q] for q in idx if q.rsplit(".", 1)[0] == p.rsplit(".", 1)[0]), None)
+        if re.fullmatch(r"[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", raw) and kin and kin[1].get("$type") == "color":
+            raw = "#" + raw  # a hex typed without its #
         v = parse(raw)
         g = None if key.startswith("global.") or (isinstance(v, str) and REF.match(v)) else home(idx, key.partition("@")[0], v)
         if g:
@@ -476,10 +487,13 @@ def cmd_set(args):
             if mode in ("light", "medium"):
                 n["$value"] = v
         else:
+            # size modes that hold the default's value are one decision (a radius shared by every size): they move with it.
+            # Modes that differ (heights per size) and theme modes (dark) stay; @mode still sets exactly one
+            was = n["$value"]
             n["$value"] = v
-            for d in ("light", "medium"):
-                if d in ms:
-                    ms[d] = v
+            for m in ms:
+                if m in ("light", "medium") or (m in SIZE_MODES and ms[m] == was):
+                    ms[m] = v
         dirty.add(f)
         done.append(key)
     for f in dirty:
@@ -515,8 +529,18 @@ def cmd_set(args):
                              + ("" if o or p.startswith("global.") or rc[p]["uses"] else ": a new token, no class or CSS rule reads it yet"))
             elif p in {k.partition("@")[0] for k in done}:
                 kept.append(f"{label} {new}")
+    twins = []
+    for k in done:
+        p, _, m = k.partition("@")
+        if not p.startswith("theme.") or p not in old_idx or (was := fmt(resolve(old_idx, p, m or None))) == fmt(resolve(idx, p, m or None)):
+            continue
+        twins += [f"  {q} {m or default_mode(idx[q][1])}".rstrip() + f" {was}  | {used(rc[q])}" for q in idx
+                  if q != p and q.startswith("theme.") and q in old_idx and rc[q]["uses"]
+                  and fmt(resolve(old_idx, q, m or None)) == was == fmt(resolve(idx, q, m or None))]
+    twins = list(dict.fromkeys(twins))
     note = ("\nmoved:\n" + "\n".join(moved[:14]) + (f"\n  ... {len(moved) - 14} more" if len(moved) > 14 else "") if moved else "\nnothing moved") \
-        + ("\nunchanged: " + ", ".join(kept[:6]) if kept else "") + note
+        + ("\nunchanged: " + ", ".join(kept[:6]) if kept else "") \
+        + ("\nheld the same value, not moved (separate roles; set one only if the request covers what it styles):\n" + "\n".join(twins[:4]) if twins else "") + note
     pkg = PROJECT / "package.json"
     scripts = json.loads(pkg.read_text()).get("scripts", {}) if pkg.exists() else {}
     script = "tokens" if "tokens" in scripts else "build"  # tokens: just regenerate tokens.css, not the whole app
@@ -625,6 +649,40 @@ def selftest():
         assert home(fake, "component.b.size", 45) == "global.u.45" and home(fake, "component.b.size", "8px") == "global.u.8"
         fake |= {"global.u.-4": (None, {"$type": "dimension", "$value": "-4px"}), "global.w.1": (None, {"$type": "dimension", "$value": "1px"})}
         assert home(fake, "component.b.size", "11.25px") == "global.u.11-25" and home(fake, "component.new.size", "3px") is None and home(fake, "theme.t.x", "oklch(0.5 0.1 200)") is None
+        assert home(fake | {"global.w.3": (None, {"$type": "dimension", "$value": "3px"})}, "component.b.size", "3px") == "global.u.3"  # own scale first
+        # set: shared size modes move together, a differing one stays; the receipt names the role that held the old color
+        (ROOT / "theme/y/y.json").write_text(json.dumps({"theme": {"y": {"brand": {"$value": "{global.x.a}"}, "ring": {"$value": "{global.x.a}"}}}}))
+        (ROOT / "component/btn").mkdir(parents=True)
+        md = lambda a, b, c: {"$type": "dimension", "$value": a, "$extensions": {"mode": {"medium": a, "small": b, "large": c}}}
+        (ROOT / "component/btn/btn.json").write_text(json.dumps({"component": {"btn": {
+            "radius": md("{global.x.s6}", "{global.x.s6}", "{global.x.s6}"), "size": md("{global.x.s32}", "{global.x.s24}", "{global.x.s32}")}}}))
+        (PROJECT / "b.css").write_text(":root { --primary: var(--theme-y-brand); --ring: var(--theme-y-ring); }\n.r { outline-color: var(--ring); }")
+        if pathlib.Path(__file__).with_name("validate.py").exists():  # ponytail: skipped when gtc.py is copied alone
+            import shutil
+            shutil.copy(pathlib.Path(__file__).with_name("validate.py"), ROOT / "validate.py")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                cmd_set(["component.btn.radius", "{global.x.b1}", "component.btn.size", "{global.x.s6}", "theme.y.brand", "{global.x.b}", "--no-build"])
+            _, idx = load()
+            assert modes(idx["component.btn.radius"][1]) == dict.fromkeys(["medium", "small", "large"], "{global.x.b1}"), idx["component.btn.radius"][1]
+            assert modes(idx["component.btn.size"][1]) == {"medium": "{global.x.s6}", "small": "{global.x.s24}", "large": "{global.x.s6}"}, idx["component.btn.size"][1]
+            (ROOT / "global/c").mkdir(parents=True)  # input slips: hex without #, @mode as its own argument, value eaten by the shell
+            (ROOT / "global/c/c.json").write_text('{"global": {"c": {"111111": {"$type": "color", "$value": "#111111"}}}}')
+            (ROOT / "theme/z").mkdir(parents=True)
+            (ROOT / "theme/z/z.json").write_text('{"theme": {"z": {"ink": {"$type": "color", "$value": "{global.c.111111}", "$extensions": {"mode": {"light": "{global.c.111111}", "dark": "{global.c.111111}"}}}}}}')
+            with contextlib.redirect_stdout(io.StringIO()) as slip:
+                try:
+                    cmd_set(["theme.z.ink", "@dark", "575340", "--no-build"])
+                except SystemExit:
+                    sys.stderr.write(slip.getvalue())
+                    raise
+                try:
+                    cmd_set(["theme.z.ink"])
+                except SystemExit:
+                    pass
+            _, idx = load()
+            assert resolve(idx, "theme.z.ink", "dark") == "#575340" and resolve(idx, "theme.z.ink") == "#111111", idx["theme.z.ink"][1]
+            assert "quote the value" in slip.getvalue(), slip.getvalue()
+            assert "not moved" in out.getvalue() and "  theme.y.ring #8e90f5  | --ring" in out.getvalue(), out.getvalue()
     print("ok: selftest")
 
 
