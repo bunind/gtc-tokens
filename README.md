@@ -37,7 +37,7 @@ Install the repo's dependencies first: the extractor uses the repo's own `typesc
 
 - **`skill/import/`**: the `:import` extractor — `import.mjs` (no dependencies of its own) and `check.mjs`, which runs it against a shadcn button fixture and asserts the routing still holds.
 
-- **`skill/gtc.py`**: the token tool for AI agents. `:new` places it next to `validate.py`. `gtc.py init` writes `TOKENS.md` and points `CLAUDE.md` and `AGENTS.md` to it, so agents read one file instead of every JSON file. The map lists which token each CSS selector uses, then every token on one line. `gtc.py set <path>[@mode] <value>` changes tokens in one call: it validates the edit, undoes it on failure and runs the build. `skill/check_gtc.py` is its self-check.
+- **`skill/gtc.py`**: the token tool for AI agents. `:new` places it next to `validate.py`. `gtc.py init` writes `TOKENS.md` and points `CLAUDE.md` and `AGENTS.md` to it, so agents read one file instead of every JSON file. The map lists which token each CSS selector uses, then every token on one line. `gtc.py set <path>[@mode] <value>` changes tokens in one call: it validates the edit, undoes it on failure and runs the build. A raw value on a theme or component token (`set theme.text.muted '#57534e'`) gets its global step created or reused in the same call, and `set` prints a receipt: old value, new value, and how many classes and CSS rules read the token. `gtc.py find <words>` returns the matching tokens with their values and uses, so an agent does not read the whole map. `skill/check_gtc.py` is its self-check.
 
 - **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Run `python3 validate.py` to check it against the GTC model.
 
