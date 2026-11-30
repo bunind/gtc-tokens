@@ -12,6 +12,9 @@
                              that held the old value and stayed. No @mode = the default mode, plus the size modes that
                              held the same value; @mode = that mode only
                              a brand is a mode of a global token: set global.color.brand.3@ocean '#0e7490'
+  repoint <global> <global or raw value> [<from> <to> ...]
+                             every token that aliases the first step aliases the second instead, all pairs at once:
+                             a scale change (repoint global.radius.10 6px global.radius.8 4px). Same checks and receipt as set
   rm <path>                  delete a token; refused while a token or CSS still uses it
   sweep                      delete inline style overrides on components that pin a token's old value
                              (left by `set`, or by a CSS edit since TOKENS.md was written); nothing else
@@ -170,7 +173,8 @@ Design tokens (GTC) live in {REL}/. A styling change is one call: `python3 {REL}
 The value is raw ('#7c3aed', 45px) or an alias ({{global.x}}). `set` validates, rebuilds the CSS, and prints every token that moved (old -> new per mode), the app names it reaches and the use count. That receipt is the check: do not grep to confirm it. No @mode sets the default (light / medium), and sizes that held the same value move with it; @dark, @medium, @small, @large set that mode only. The receipt also lists other roles that held the old value and stayed: set those too when the request covers what they style.
 Colors: {roles}{" ..." if len(pick) > 40 else ""}.
 One component's {props}: component.<name>.<property>, e.g. {eg}.
-Path unknown: `python3 {REL}/gtc.py find <word> ...` (a name, a CSS variable or a hex). Do not read {REL}/TOKENS.md whole. If the receipt says 0 uses, that style is set in the component's own file.
+Path unknown: `python3 {REL}/gtc.py find <word> ...` (a name, a CSS variable or a hex), once. Do not read {REL}/TOKENS.md whole. Not listed, or the receipt says 0 uses: the style is set in the component's own file (one variant, state or screen); change it there with a role's class or var(--theme-...), not a raw value.
+A whole scale moves (every 10px radius becomes 6px): `python3 {REL}/gtc.py repoint global.radius.10 6px global.radius.8 4px` re-aliases every token on those steps in one call.
 Never hand-edit {REL}/**/*.json, validate.py or gtc.py. Run `python3 {REL}/gtc.py sweep` only when `set` reports inline overrides.
 <!-- /gtc-tokens -->"""
 
@@ -383,10 +387,17 @@ def cmd_find(words):
         lines.append(f"{p}  {show(idx, p)}" + ("" if p.startswith("global.") else f"  | {used(rc[p])}")
                      + (f"  | other roles at this value: {', '.join(also)}" if 0 < len(also) <= 3 else ""))
     hits = [l for l in lines + css_usage(idx) if all(w.lower() in l.lower() for w in words)]
-    print(f"{len(hits)} match {' '.join(words)}:" if hits else f"no token holds all of: {' '.join(words)}. Try one word: a component, a role, a CSS variable or a hex.")
+    own = (f"A style of one variant, one state or one screen has no token unless it is listed: it is set in the component's file. Change it there "
+           f"with a role's class or var(--theme-...), not a raw value. A value no role holds: `python3 {REL}/gtc.py set theme.<group>.<variant>.<property> <value>` "
+           "makes the role and prints the variable to use.")
+    if not hits:
+        near = sorted(lines, key=lambda l: -sum(w.lower() in l.split("  ")[0].lower() for w in words))[:6]
+        near = [l for l in near if any(w.lower() in l.split("  ")[0].lower() for w in words)]
+        print(f"no token holds all of: {' '.join(words)}." + ("\nNearest by name:\n" + "\n".join(near) if near else "") + "\nIf it is none of these, stop searching. " + own)
+        return
+    print(f"{len(hits)} match {' '.join(words)}:")
     print("\n".join(hits[:40]) + (f"\n... {len(hits) - 40} more, add a word" if len(hits) > 40 else ""))
-    if hits:
-        print(f"Change: python3 {REL}/gtc.py set <path>[@mode] <raw value or {{alias}}> ...  (no @mode = the default; it reports what moved)")
+    print(f"Change: python3 {REL}/gtc.py set <path>[@mode] <raw value or {{alias}}> ...  (no @mode = the default; it reports what moved)\nNot in this list: " + own)
 
 
 def fail(msg, code=1):
@@ -526,7 +537,7 @@ def cmd_set(args):
             label = f"{p} {m or default_mode(n)}".rstrip()
             if new != was:
                 moved.append(f"  {label}: {was + ' -> ' if o else 'new, '}{new}" + ("" if p.startswith("global.") else f"  | {used(rc[p])}")
-                             + ("" if o or p.startswith("global.") or rc[p]["uses"] else ": a new token, no class or CSS rule reads it yet"))
+                             + ("" if o or p.startswith("global.") or rc[p]["uses"] else f": a new token, nothing reads it yet. Read it as var(--{p.replace('.', '-')}); in a Tailwind class: bg-(--{p.replace('.', '-')}), text-(...), border-(...), rounded-(...)"))
             elif p in {k.partition("@")[0] for k in done}:
                 kept.append(f"{label} {new}")
     twins = []
@@ -550,6 +561,35 @@ def cmd_set(args):
             fail(f"tokens written ({out}), build FAILED:\n" + "\n".join((b.stdout + b.stderr).strip().splitlines()[-15:]) + note, 2)
         out += " · built"
     print("ok: " + out + note)
+
+
+def cmd_repoint(args):
+    # every theme/component token that aliases <from> aliases <to> instead, all pairs at once (10 -> 6 and 6 -> 2 do not chain)
+    flags, args = [a for a in args if a == "--no-build"], [a for a in args if a != "--no-build"]
+    if not args or len(args) % 2:
+        fail("usage: gtc.py repoint <global path> <global path or raw value> [<from> <to> ...]")
+    _, idx = load()
+    pairs, ops = {}, []
+    for a, b in zip(args[::2], args[1::2]):
+        if a not in idx or not a.startswith("global."):
+            fail(f"refused: {a} is not a global token. `python3 {REL}/gtc.py find <word>` lists them.")
+        if b not in idx:
+            who = next((p for p, (_, n) in idx.items() if a in refs(n)), None)
+            g = None if b.startswith("global.") or not who else home(idx, who, parse(b))
+            if not g:
+                fail(f"refused: {b} is not a token, and no step for it fits the scale of {a}. Create it first: python3 {REL}/gtc.py set global.<group>.<step> <value>")
+            if g not in idx and all(o != g for o in ops[::2]):
+                ops += [g, b]
+            b = g
+        pairs["{" + a + "}"] = "{" + b + "}"
+    for p, (_, n) in idx.items():
+        ms = modes(n)
+        for m, v in (ms.items() if ms else [("", n["$value"])]):
+            if v in pairs:
+                ops += [p + ("@" + m if m else ""), pairs[v]]
+    if len(ops) < 2 or all(o.startswith("global.") for o in ops[::2]):
+        fail(f"nothing aliases {' or '.join(args[::2])}")
+    cmd_set(ops + flags)
 
 
 def users(idx, path):
@@ -682,6 +722,12 @@ def selftest():
             _, idx = load()
             assert resolve(idx, "theme.z.ink", "dark") == "#575340" and resolve(idx, "theme.z.ink") == "#111111", idx["theme.z.ink"][1]
             assert "quote the value" in slip.getvalue(), slip.getvalue()
+            with contextlib.redirect_stdout(io.StringIO()) as rp:  # repoint: both pairs at once, no chaining; a miss in find ends the search
+                cmd_repoint(["global.x.b1", "global.x.s24", "global.x.s24", "global.x.s32", "--no-build"])
+                cmd_find(["btn", "nonesuch"])
+            _, idx = load()
+            assert resolve(idx, "component.btn.radius", "small") == "24px" and resolve(idx, "component.btn.size", "small") == "32px", rp.getvalue()
+            assert "stop searching" in rp.getvalue() and "component.btn.radius" in rp.getvalue().split("Nearest by name:")[1], rp.getvalue()
             assert "not moved" in out.getvalue() and "  theme.y.ring #8e90f5  | --ring" in out.getvalue(), out.getvalue()
     print("ok: selftest")
 
@@ -694,6 +740,8 @@ if __name__ == "__main__":
         cmd_get(a[1])
     elif a[:1] == ["find"] and len(a) > 1:
         cmd_find(a[1:])
+    elif a[:1] == ["repoint"]:
+        cmd_repoint(a[1:])
     elif a[:1] == ["rm"] and len(a) == 2:
         cmd_rm(a[1])
     elif a[:1] == ["sweep"]:
