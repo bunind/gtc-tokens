@@ -96,7 +96,29 @@ try {
   assert.match(wired, /data-component='button' data-size=\{new Map\(.*\['sm','small'\].*\)\.get\(size \?\? 'default'\)\}/, 'button lacks data-size')
   assert.deepStrictEqual(size.$extensions.mode, { small: '{global.size-unit.32}', medium: '{global.size-unit.36}', large: '{global.size-unit.40}' }, 'button size per mode')
 
-  console.log(`check OK — ${Object.keys(tokens).length} fixture tokens, all ten assertions hold`)
+  assert.match(wired, /icon: "w-\(--component-button-size\) h-\(--component-button-size\)"/, 'icon button is not a square at component.button.size')
+
+  // 11 — names follow the role, never the file or the screen: a part is a level under its component,
+  // a screen gets no Element and reads Global straight, the pill radius is the `full` step
+  const al = importRepo({
+    'app/globals.css': globalsCss,
+    'components/ui/card.tsx': `export function Card() { return <div className="rounded-xl p-6" /> }\nexport function CardTitle() { return <h3 className="text-lg rounded-full" /> }\n`,
+    'features/home/index.tsx': `export function Home() { return <main className="p-4 text-lg bg-blue-50"><p className="md:p-6" /></main> }\n`,
+  })
+  const names = []
+  const list = (d, pre) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name)
+    if (e.isDirectory()) list(f, pre); else if (e.name.endsWith('.json') && !e.name.startsWith('_')) (function w(n, q) { if (n && typeof n === 'object') { if ('$value' in n) names.push(q); else for (const [k, v] of Object.entries(n)) w(v, q ? q + '.' + k : k) } })(JSON.parse(fs.readFileSync(f, 'utf8')), '') } }
+  list(al.out, '')
+  assert.ok(names.includes('component.card.title.font-size'), 'CardTitle is not a part of card: ' + names.filter(n => n.includes('card')))
+  assert.ok(!names.some(n => /^(component|theme)\.(home|index)\b/.test(n)), 'a screen got an Element: ' + names.filter(n => /home|index/.test(n)))
+  assert.ok(names.includes('global.radius.full') && !names.includes('global.radius.1000'), 'pill radius is not global.radius.full')
+  const screen = fs.readFileSync(path.join(al.out, '_wired/features/home/index.tsx'), 'utf8')
+  assert.match(screen, /p-\(--global-size-unit-16\) text-\(length:--global-typography-font-size-18\)\/\[calc\(/, 'screen structure does not read Global: ' + screen)
+  assert.match(screen, /md:p-6/, 'a value per breakpoint was rewritten')
+  const arep = JSON.parse(fs.readFileSync(path.join(al.out, '_import-report.json'), 'utf8'))
+  assert.ok(arep.screens.includes('home') && arep.screenColors.some(c => c.class === 'bg-blue-50'), 'screen and its colour are not reported')
+
+  console.log(`check OK — ${Object.keys(tokens).length} fixture tokens, all twelve assertions hold`)
 } finally {
   for (const t of tmps) fs.rmSync(t, { recursive: true, force: true })
 }

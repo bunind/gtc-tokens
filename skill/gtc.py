@@ -172,9 +172,9 @@ def block(idx):
 Design tokens (GTC) live in {REL}/. A styling change is one call: `python3 {REL}/gtc.py set <path>[@mode] <value> [<path> <value> ...]`.
 The value is raw ('#7c3aed', 45px) or an alias ({{global.x}}). `set` validates, rebuilds the CSS, and prints every token that moved (old -> new per mode), the app names it reaches and the use count. That receipt is the check: do not grep to confirm it. No @mode sets the default (light / medium), and sizes that held the same value move with it; @dark, @medium, @small, @large set that mode only. The receipt also lists other roles that held the old value and stayed: set those too when the request covers what they style.
 Colors: {roles}{" ..." if len(pick) > 40 else ""}.
-One component's {props}: component.<name>.<property>, e.g. {eg}.
-Path unknown: `python3 {REL}/gtc.py find <word> ...` (a name, a CSS variable or a hex), once. Do not read {REL}/TOKENS.md whole. Not listed, or the receipt says 0 uses: the style is set in the component's own file (one variant, state or screen); change it there with a role's class or var(--theme-...), not a raw value.
-A whole scale moves (every 10px radius becomes 6px): `python3 {REL}/gtc.py repoint global.radius.10 6px global.radius.8 4px` re-aliases every token on those steps in one call.
+One component's {props}: component.<name>.<property>, or component.<name>.<part>.<property> for a part (card title), e.g. {eg}.
+Path unknown: `python3 {REL}/gtc.py find <word> ...` (a name, a CSS variable or a hex), once. Do not read {REL}/TOKENS.md whole. Not listed, or the receipt says 0 uses: the style is set in the file (one variant, state or screen). In a component file change it with a role's class or var(--theme-...). A screen file has no tokens of its own: structure reads a global step (`gap-(--global-size-unit-16)`), look reads a theme role. Never a raw value.
+A whole scale moves (every 10px radius becomes 6px): `python3 {REL}/gtc.py repoint global.radius.10 6px global.radius.8 4px` re-aliases every token on those steps, and every class that reads them, in one call.
 Never hand-edit {REL}/**/*.json, validate.py or gtc.py. Run `python3 {REL}/gtc.py sweep` only when `set` reports inline overrides.
 <!-- /gtc-tokens -->"""
 
@@ -185,6 +185,10 @@ def home(idx, path, v):
     # ponytail: a named ramp (brand.3) is not extended by guessing; that still takes an explicit global path
     sibs = [path] if path in idx else [p for p in idx if p.rsplit(".", 1)[0] == path.rsplit(".", 1)[0]]
     target = next((r for p in sibs for r in refs(idx[p][1]) if r in idx), None)
+    if target and target.startswith("global.radius.") and isinstance(v, str) and (v == "full" or ((m := re.fullmatch(r"(\d+(?:\.\d+)?)px", v)) and float(m[1]) >= 1000)):
+        pill = next((p for p in ("global.radius.full", "global.radius.1000") if p in idx), None)  # a pill is one step, whatever large number was typed
+        if pill:
+            return pill
     typ = idx[target][1].get("$type") if target else guess_type(v, idx)
     want = norm(f"{v}px" if isinstance(v, (int, float)) and typ == "dimension" else v)
     same = [p for p, (_, n) in idx.items() if p.startswith("global.") and not modes(n) and norm(n["$value"]) == want and n.get("$type") in (typ, None)]
@@ -201,7 +205,7 @@ def home(idx, path, v):
         if hexv and all(norm(val) == "#" + k for k, val in kids):
             return f"{group}.{hexv[1]}"
         # a size goes to the scale the token already uses, never to another one (border widths, radii)
-        if px and target and group == target.rsplit(".", 1)[0] and all(val == f"{k[:1] + k[1:].replace('-', '.')}px" for k, val in kids):
+        if px and target and group == target.rsplit(".", 1)[0] and all(val == f"{k[:1] + k[1:].replace('-', '.')}px" for k, val in kids if k != "full"):  # `full` is the pill, the one named radius step
             return f"{group}.{px[1].replace('.', '-')}"
     return same[0] if same else None  # a radius of 0 borrows global.border.0 only when its own scale has named steps
 
@@ -387,9 +391,10 @@ def cmd_find(words):
         lines.append(f"{p}  {show(idx, p)}" + ("" if p.startswith("global.") else f"  | {used(rc[p])}")
                      + (f"  | other roles at this value: {', '.join(also)}" if 0 < len(also) <= 3 else ""))
     hits = [l for l in lines + css_usage(idx) if all(w.lower() in l.lower() for w in words)]
-    own = (f"A style of one variant, one state or one screen has no token unless it is listed: it is set in the component's file. Change it there "
-           f"with a role's class or var(--theme-...), not a raw value. A value no role holds: `python3 {REL}/gtc.py set theme.<group>.<variant>.<property> <value>` "
-           "makes the role and prints the variable to use.")
+    own = (f"A style of one variant, one state or one screen has no token unless it is listed: it is set in the file. In a component file change it "
+           f"with a role's class or var(--theme-...). In a screen file structure reads a global step (p-(--global-size-unit-16), "
+           f"text-(length:--global-typography-font-size-14)) and look reads a theme role. Never a raw value. A look no role holds: "
+           f"`python3 {REL}/gtc.py set theme.<element>.<classifier>.<identifier> <value>` makes the role and prints the variable to use.")
     if not hits:
         near = sorted(lines, key=lambda l: -sum(w.lower() in l.split("  ")[0].lower() for w in words))[:6]
         near = [l for l in near if any(w.lower() in l.split("  ")[0].lower() for w in words)]
@@ -397,7 +402,30 @@ def cmd_find(words):
         return
     print(f"{len(hits)} match {' '.join(words)}:")
     print("\n".join(hits[:40]) + (f"\n... {len(hits) - 40} more, add a word" if len(hits) > 40 else ""))
+    if len(hits) <= 6:  # few enough to act on: say where each is read, so no grep is needed
+        for h in hits:
+            at = where(h.split("  ")[0])
+            if at:
+                print(f"{h.split('  ')[0]} is read at: " + ", ".join(at))
     print(f"Change: python3 {REL}/gtc.py set <path>[@mode] <raw value or {{alias}}> ...  (no @mode = the default; it reports what moved)\nNot in this list: " + own)
+
+
+def sources():
+    for d, dirs, files in os.walk(PROJECT):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and pathlib.Path(d, x) != ROOT]
+        for f in files:
+            if pathlib.Path(f).suffix in SRC - {".css"}:
+                yield pathlib.Path(d, f)
+
+
+def where(path, limit=4):
+    # file:line of each place a source file names the token's variable
+    var, out = re.compile(re.escape("--" + path.replace(".", "-")) + r"(?![\w-])"), []
+    for f in sources():
+        for i, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
+            if var.search(line):
+                out.append(f"{f.relative_to(PROJECT)}:{i}")
+    return out[:limit] + ([f"and {len(out) - limit} more"] if len(out) > limit else [])
 
 
 def fail(msg, code=1):
@@ -587,9 +615,20 @@ def cmd_repoint(args):
         for m, v in (ms.items() if ms else [("", n["$value"])]):
             if v in pairs:
                 ops += [p + ("@" + m if m else ""), pairs[v]]
-    if len(ops) < 2 or all(o.startswith("global.") for o in ops[::2]):
-        fail(f"nothing aliases {' or '.join(args[::2])}")
-    cmd_set(ops + flags)
+    # screen files read a global step straight from a class: those references move with the step
+    swap = {"--" + a[1:-1].replace(".", "-"): "--" + b[1:-1].replace(".", "-") for a, b in pairs.items()}
+    var = re.compile("(" + "|".join(map(re.escape, sorted(swap, key=len, reverse=True))) + r")(?![\w-])")
+    edits = {f: (t, var.sub(lambda m: swap[m[1]], t)) for f in sources() if var.search(t := f.read_text(errors="ignore"))}
+    aliased = any(not o.startswith("global.") for o in ops[::2])
+    if not aliased and not edits:
+        fail(f"nothing aliases or reads {' or '.join(args[::2])}")
+    if ops:
+        cmd_set(ops + flags)
+    for f, (_, new) in edits.items():
+        f.write_text(new)
+    if edits:
+        n = sum(len(var.findall(old)) for old, _ in edits.values())
+        print(f"classes reading the step: {n} references in {len(edits)} files now read the new step")
 
 
 def users(idx, path):
@@ -687,6 +726,10 @@ def selftest():
                 "theme.t.x": (None, {"$type": "color", "$value": "{global.c.aaaaaa}"}), "component.b.size": (None, {"$type": "dimension", "$value": "{global.u.8}"})}
         assert home(fake, "theme.t.x", "#7C3AED") == "global.c.7c3aed" and home(fake, "theme.t.new", "#abc") == "global.c.aabbcc"
         assert home(fake, "component.b.size", 45) == "global.u.45" and home(fake, "component.b.size", "8px") == "global.u.8"
+        rad = {"global.radius.8": (None, {"$type": "dimension", "$value": "8px"}), "global.radius.full": (None, {"$type": "dimension", "$value": "1000px"}),
+               "component.b.radius": (None, {"$type": "dimension", "$value": "{global.radius.8}"})}
+        assert home(rad, "component.b.radius", "9999px") == home(rad, "component.b.radius", "full") == "global.radius.full"  # a pill is one step
+        assert home(rad, "component.b.radius", "12px") == "global.radius.12"
         fake |= {"global.u.-4": (None, {"$type": "dimension", "$value": "-4px"}), "global.w.1": (None, {"$type": "dimension", "$value": "1px"})}
         assert home(fake, "component.b.size", "11.25px") == "global.u.11-25" and home(fake, "component.new.size", "3px") is None and home(fake, "theme.t.x", "oklch(0.5 0.1 200)") is None
         assert home(fake | {"global.w.3": (None, {"$type": "dimension", "$value": "3px"})}, "component.b.size", "3px") == "global.u.3"  # own scale first
@@ -722,9 +765,13 @@ def selftest():
             _, idx = load()
             assert resolve(idx, "theme.z.ink", "dark") == "#575340" and resolve(idx, "theme.z.ink") == "#111111", idx["theme.z.ink"][1]
             assert "quote the value" in slip.getvalue(), slip.getvalue()
+            (PROJECT / "screen.tsx").write_text("<p className='p-(--global-x-s24) rounded-(--component-btn-radius)' />\n")  # a screen reads the step straight
             with contextlib.redirect_stdout(io.StringIO()) as rp:  # repoint: both pairs at once, no chaining; a miss in find ends the search
                 cmd_repoint(["global.x.b1", "global.x.s24", "global.x.s24", "global.x.s32", "--no-build"])
                 cmd_find(["btn", "nonesuch"])
+                cmd_find(["component.btn.radius"])
+            assert "p-(--global-x-s32)" in (PROJECT / "screen.tsx").read_text() and "1 references in 1 files" in rp.getvalue(), rp.getvalue()
+            assert "component.btn.radius is read at: screen.tsx:1" in rp.getvalue(), rp.getvalue()
             _, idx = load()
             assert resolve(idx, "component.btn.radius", "small") == "24px" and resolve(idx, "component.btn.size", "small") == "32px", rp.getvalue()
             assert "stop searching" in rp.getvalue() and "component.btn.radius" in rp.getvalue().split("Nearest by name:")[1], rp.getvalue()

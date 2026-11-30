@@ -30,6 +30,7 @@ const REPO = path.resolve(arg('repo', '.'))
 const OUT = path.resolve(arg('out', path.join(REPO, 'gtc-import')))
 const ONLY = arg('only')          // e.g. --only components/ui: scope the class scan, keep docs chrome out
 const DEPS_FROM = arg('deps', arg('ts'))   // fallback dir for typescript / postcss / @tailwindcss/node
+const UI_EXTRA = (arg('ui') || '').split(',').filter(Boolean)   // extra path prefixes that hold UI components
 const JSON_ONLY = process.argv.includes('--json')
 
 function die(msg) { console.error('error: ' + msg); process.exit(2) }
@@ -107,7 +108,37 @@ function* walkFiles(dir, exts) {
     else if (exts.includes(path.extname(e.name))) yield p
   }
 }
-const kebab = s => s.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
+const kebab = s => s.replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()   // InputOTPSlot → input-otp-slot
+
+// Element model (buninux.com/design-tokens, taxonomy principle 3): a token is named by design
+// role, never by screen or feature. A file is a UI component when the first folder that says
+// what it is says `components` or `ui`; under features / routes / pages / app it is a screen.
+// A screen gets no Element: its structure reads Global, its look reads Theme roles.
+// A part of a component is a level under it: CardTitle in card.tsx is component.card.title.
+const KIND_DIRS = ['components', 'ui', 'features', 'routes', 'pages', 'app', 'screens', 'views']
+const isUi = rel => {
+  if (UI_EXTRA.some(u => rel.startsWith(u))) return true
+  const seg = rel.split(path.sep).slice(0, -1).find(x => KIND_DIRS.includes(x))
+  return seg === 'components' || seg === 'ui'
+}
+const ELEM = new Map()    // element -> { screen: bool }
+const KNOWN = new Set()   // component names: UI file names and the folders that group them (data-table/)
+const noteElem = (e, rel, fileElem) => {
+  if (!ELEM.has(e)) ELEM.set(e, { screen: !isUi(rel) })
+  if (isUi(rel)) {
+    KNOWN.add(fileElem)
+    const dir = path.basename(path.dirname(rel))
+    if (!KIND_DIRS.includes(dir)) KNOWN.add(kebab(dir))
+  }
+  return e
+}
+// card-title → card.title: the longest known component the name starts with owns the part
+const elemPath = e => {
+  if (KNOWN.has(e)) return e
+  const own = [...KNOWN].filter(k => e.startsWith(k + '-')).sort((a, b) => b.length - a.length)[0]
+  return own ? `${own}.${e.slice(own.length + 1)}` : e
+}
+const isScreen = e => !!ELEM.get(e)?.screen
 function fmtNum(n) {
   const r = Math.round(n * 1000) / 1000
   return String(r)
@@ -311,8 +342,11 @@ function scanClasses() {
                 a.size = SIZE_KEYS[k] ?? null
                 if (a.size) cv.sizes[k] = a.size
                 a.rawSize = k
+                // icon / icon-sm / icon-lg: a square at the component's size, not a size of its own
+                const ic = /^icon(?:-(.+))?$/.exec(k)
+                if (ic) { a.square = ic[1] ? SIZE_KEYS[ic[1]] : 'medium'; if (a.square && ic[1]) cv.sizes[k] = a.square }
                 // `icon` is shadcn's square-button variant, not a size-scale mode — known, not unknown
-                if (!a.size && k !== 'icon') unknownSizes.push({ key: k, element: attr.element, file: rel, line: line(valP) })
+                if (!a.size && !a.square) unknownSizes.push({ key: k, element: attr.element, file: rel, line: line(valP) })
               } else if (axis === 'variant' || axis === 'intent' || axis === 'color') {
                 a.classifier = VARIANT_KEYS[k] ?? k
               } else { a.extraAxis = `${axis}=${k}` }
@@ -336,7 +370,7 @@ function scanClasses() {
       if (ts.isJsxAttribute(node)) {
         const an = node.name.getText(sf)
         if (an === 'className' || an === 'class') {
-          const attr = { element: enclosingElement(node), file: rel, line: line(node) }
+          const attr = { element: noteElem(enclosingElement(node), rel, fileElem), file: rel, line: line(node) }
           const init = node.initializer
           if (init) collectFrom(ts.isJsxExpression(init) ? init.expression : init, attr)
         }
@@ -344,7 +378,7 @@ function scanClasses() {
       if (ts.isVariableDeclaration(node) && node.initializer && ts.isCallExpression(node.initializer) &&
         CVA_FNS.has((() => { const e = node.initializer.expression; return ts.isIdentifier(e) ? e.text : null })())) {
         if (ts.isIdentifier(node.name)) cvaVars.add(node.name.text)
-        collectCva(node.initializer, { element: enclosingElement(node), file: rel, line: line(node) })
+        collectCva(node.initializer, { element: noteElem(enclosingElement(node), rel, fileElem), file: rel, line: line(node) })
       }
       ts.forEachChild(node, visit)
     }
@@ -499,6 +533,8 @@ const JOINED = ['size-unit', 'font-family', 'font-size', 'line-height', 'font-we
   'input-group', 'item-group', 'chart-tooltip', 'aspect-ratio', 'alpha-base', 'alpha-red',
 ].sort((a, b) => b.length - a.length)
 const SIZE_MODES = new Set(['2xsmall', 'xsmall', 'small', 'medium', 'large', 'xlarge', '2xlarge'])
+// a value per breakpoint is a layout specification, never a mode: these classes are left as they are
+const RESPONSIVE = /(^|:)(sm|md|lg|xl|2xl|max-[^:]+|min-[^:]+|@[^:]*|portrait|landscape|print):/
 
 function segs(name) {
   const parts = []
@@ -595,7 +631,7 @@ function makeResolver(vars) {
 // =========================================================================
 const STARTER = {
   'size-unit': new Set(['0', '1', '2', '4', '6', '8', '12', '16', '20', '24', '28', '32', '40', '44']),
-  radius: new Set(['0', '4', '8', '12', '1000']),
+  radius: new Set(['0', '4', '8', '12', 'full']),
   'font-size': new Set(['12', '14', '16', '18', '20', '24', '30']),
   border: new Set(['0', '1', '2', '4']),
 }
@@ -693,7 +729,7 @@ function build(inventory, compiled, resolver) {
     shadcn: SHADCN, repo: REPO, entry: path.relative(REPO, ENTRY), out: OUT,
     unreachable: inventory.unreachable, compoundVariants: inventory.compounds,
     unknownSizeKeys: inventory.unknownSizes, offScale: [], rawLiteral: [],
-    nearDuplicate: [], unnamedRole: [], unmappable: [],
+    nearDuplicate: [], unnamedRole: [], unmappable: [], screenColors: [],
     bindings: [], skippedSelectors: compiled.skippedSelectors,
     conflicts: [], filledModes: [], classes: inventory.classes.size, cssHits: compiled.hits.length,
   }
@@ -725,8 +761,9 @@ function build(inventory, compiled, resolver) {
   }
   const globalDim = (prop, px, source) => {
     const scale = DIM_SCALE[prop] || 'global.size-unit'
-    const n = fmtNum(px)
-    const key = n.replace(/\./g, '-')      // 12.8px → key `12-8`: a dot would split levels
+    const pill = scale === 'global.radius' && px >= 1000   // the pill radius is `full` on the scale
+    const n = pill ? '1000' : fmtNum(px)
+    const key = pill ? 'full' : n.replace(/\./g, '-')      // 12.8px → key `12-8`: a dot would split levels
     const bucket = scale.split('.').pop()
     if (STARTER[bucket] && !STARTER[bucket].has(key)) report.offScale.push({ token: `${scale}.${key}`, value: `${n}px`, from: source })
     return putGlobal(`${scale}.${key}`, 'dimension', `${n}px`, source)
@@ -842,9 +879,14 @@ function build(inventory, compiled, resolver) {
         report.bindings.push({ element: el, classifier: sample.classifier || null, property: hit.prop, token: alias, state: hit.state, from: src })
       } else if (!SHADCN || !bridgeCovers(r, compiled)) {
         // raw-Tailwind color — needs a design role (§5 step 6: propose, never guess)
-        const parts = ['theme', el]
+        if (isScreen(el)) {   // a screen has no Element: the colour needs a Theme role, proposed and confirmed
+          if (hit.mode === 'light') report.screenColors.push({ class: hit.cls, property: hit.prop, value: alias, from: src })
+          continue
+        }
+        const [comp, ...part] = elemPath(el).split('.')
+        const parts = ['theme', comp]
         if (sample.classifier) parts.push(sample.classifier)
-        parts.push(colorId)
+        parts.push(...part, colorId)
         if (hit.state) parts.push(hit.state)
         const p = parts.join('.')
         put(p, 'color', hit.mode, alias, src)
@@ -852,10 +894,11 @@ function build(inventory, compiled, resolver) {
       } else {
         report.bindings.push({ element: el, classifier: sample.classifier || null, property: hit.prop, token: bridgeTokenFor(r), state: hit.state, from: src })
       }
-      if (alphaPct != null) {
-        const parts = ['theme', el]
+      if (alphaPct != null && !isScreen(el)) {
+        const [comp, ...part] = elemPath(el).split('.')
+        const parts = ['theme', comp]
         if (sample.classifier) parts.push(sample.classifier)
-        parts.push('alpha', hit.state || colorId)
+        parts.push(...part, 'alpha', hit.state || colorId)
         put(parts.join('.'), 'number', hit.mode, `{${globalOpacity(alphaPct, src)}}`, src)
       }
       continue
@@ -883,13 +926,22 @@ function build(inventory, compiled, resolver) {
       }
       for (const at of attrs.length ? attrs : [sample]) {
         const e = at.element || 'shared', from = `${hit.cls}${at.file ? `, ${at.file}:${at.line}` : ''}`
-        if (at.rawSize && !at.size) {   // off-scale size key (icon …) — bind, don't pollute medium
+        const wirable = at.pos != null && !hit.state && !RESPONSIVE.test(hit.cls) && !/infinity/.test(String(r.value ?? hit.value))
+        const w = { file: at.file, pos: at.pos, end: at.end, cls: hit.cls, prop: hit.prop, value: a, element: e }
+        if (isScreen(e)) {   // screen markup reads Global for structure; no component token
+          if (wirable) wire.push({ ...w, token: a.slice(1, -1), mode: 'medium', global: true })
+          continue
+        }
+        if (at.square && /^(width|height)$/.test(hit.prop)) {   // icon button: both sides read the size token
+          if (wirable) wire.push({ ...w, token: `component.${elemPath(e)}.size`, mode: at.square })
+          continue
+        }
+        if (at.rawSize && !at.size) {   // off-scale size key — bind, don't pollute medium
           report.bindings.push({ element: e, property: hit.prop, token: a, sizeKey: at.rawSize, from })
           continue
         }
-        const mode = at.size || 'medium', token = put(`component.${e}.${dimId}`, 'dimension', mode, a, from)
-        if (at.pos != null && !hit.state && !hit.cls.includes(':') && !/infinity/.test(String(r.value ?? hit.value)))
-          wire.push({ file: at.file, pos: at.pos, end: at.end, cls: hit.cls, prop: hit.prop, token, mode, value: a, element: e })
+        const mode = at.size || 'medium', token = put(`component.${elemPath(e)}.${dimId}`, 'dimension', mode, a, from)
+        if (wirable) wire.push({ ...w, token, mode })
       }
       continue
     }
@@ -962,14 +1014,16 @@ function build(inventory, compiled, resolver) {
   // text-sm (font-size, the line-height ratio is kept as a modifier), border (width, the
   // style comes with the utility). Any other multi-property class (sr-only, container) stays.
   const lhOf = c => (compiled.vars.light.get(`${c}--line-height`) || '').replace(/\s+/g, '')
-  const need = c => [...props.get(c)].filter(p => !/-style$|^line-height$/.test(p))
-  const family = c => /^size-/.test(c) || /^border(-[xytrbl])?(-\d+)?$/.test(c) || (/^text-/.test(c) && lhOf(c))
-  const all = wire.map(w => ({ ...w, token: moved[w.token] || w.token, lh: props.get(w.cls).has('line-height') ? lhOf(w.cls) : '' }))
-    .filter(w => tokens.get(w.token)?.modes.get(w.mode) === w.value)
+  const base = c => c.slice(c.lastIndexOf(':') + 1)   // the utility after its variant prefix
+  const pr = c => props.get(c) || new Set()
+  const need = c => [...pr(c)].filter(p => !/-style$|^line-height$/.test(p))
+  const family = c => /^size-/.test(base(c)) || /^border(-[xytrbl])?(-\d+)?$/.test(base(c)) || (/^text-/.test(base(c)) && lhOf(base(c)))
+  const all = wire.map(w => ({ ...w, token: moved[w.token] || w.token, lh: pr(w.cls).has('line-height') ? lhOf(base(w.cls)) : '' }))
+    .filter(w => w.global ? tokens.has(w.token) : tokens.get(w.token)?.modes.get(w.mode) === w.value)
   const key = w => `${w.file}:${w.pos}:${w.cls}`
   const got = new Map()
   for (const w of all) got.set(key(w), (got.get(key(w)) || new Set()).add(w.prop))
-  report.wire = all.filter(w => props.get(w.cls).size === 1 || (family(w.cls) && need(w.cls).every(p => got.get(key(w)).has(p))))
+  report.wire = all.filter(w => pr(w.cls).size === 1 || (family(w.cls) && need(w.cls).every(p => got.get(key(w)).has(p))))
 
   // near-duplicate colors (§6.4 — the drift finding)
   const colors = [...tokens].filter(([p, t]) => p.startsWith('global.color.') && !p.includes('.opacity.') && typeof t.modes.get('light') === 'string' && t.modes.get('light').startsWith('#'))
@@ -1000,7 +1054,7 @@ function build(inventory, compiled, resolver) {
   return { tokens, report }
 }
 function wireFiles(tokens, report, cvas) {
-  const sized = t => [...tokens.get(t).modes.keys()].some(m => m !== 'medium')
+  const sized = t => [...(tokens.get(t)?.modes.keys() || [])].some(m => m !== 'medium' && m !== 'light')
   const edits = new Map(), bad = new Set()
   const at = f => edits.get(f) || edits.set(f, []).get(f)
   const srcRoot = ONLY ? path.join(REPO, ONLY) : REPO
@@ -1023,7 +1077,7 @@ function wireFiles(tokens, report, cvas) {
           const lit = !ts.isShorthandPropertyAssignment(sp) && ts.isStringLiteral(sp.initializer) && sp.initializer.text
           const value = lit !== false ? (cv.sizes[lit] && `'${cv.sizes[lit]}'`)
             : `{new Map(${JSON.stringify(Object.entries(cv.sizes)).replaceAll('"', "'")}).get(${expr} ?? '${cv.dflt ?? ''}')}`
-          if (value) at(rel).push({ pos: el.tagName.end, end: el.tagName.end, to: ` data-component='${cv.element}' data-size=${value}` })
+          if (value) at(rel).push({ pos: el.tagName.end, end: el.tagName.end, to: ` data-component='${elemPath(cv.element).split('.')[0]}' data-size=${value}` })
         }
       }
       ts.forEachChild(node, visit)
@@ -1032,13 +1086,14 @@ function wireFiles(tokens, report, cvas) {
   }
   const done = []
   for (const w of report.wire) {
-    const m = (/^border(-[xytrbl])?$/.test(w.cls) && [w.cls, w.cls]) || /^([a-z]+(?:-[a-z]+)*)-([^-]+)$/.exec(w.cls)
-    if (!m || (sized(w.token) && bad.has(w.element))) continue
+    const cut = w.cls.lastIndexOf(':') + 1, pre = w.cls.slice(0, cut), bare = w.cls.slice(cut)
+    const m = (/^border(-[xytrbl])?$/.test(bare) && [bare, bare]) || /^(-?[a-z]+(?:-[a-z]+)*)-([^-]+)$/.exec(bare)
+    if (!m || m[1].startsWith('-') || (sized(w.token) && bad.has(w.element))) continue
     const hint = /^(text|border(-[xytrblse])?|outline|ring|decoration|stroke)$/.test(m[1]) ? 'length:' : ''
-    const util = m[1] === 'size' ? (w.prop === 'width' ? 'w' : 'h') : m[1]
-    const to = `${util}-(${hint}--${w.token.replaceAll('.', '-')})${w.lh ? `/[${w.lh}]` : ''}`
+    const util = m[1] === 'size' && !w.global ? (w.prop === 'width' ? 'w' : 'h') : m[1]
+    const to = `${pre}${util}-(${hint}--${w.token.replaceAll('.', '-')})${w.lh ? `/[${w.lh}]` : ''}`
     at(w.file).push({ pos: w.pos, end: w.end, cls: w.cls, to })
-    done.push({ file: w.file, class: w.cls, to })
+    done.push({ file: w.file, class: w.cls, to, token: w.token })
   }
   for (const [rel, es] of edits) {
     let text = fs.readFileSync(path.join(REPO, rel), 'utf8')
@@ -1164,6 +1219,21 @@ const resolver = makeResolver(compiled.vars)
 const { tokens, report } = build(inventory, compiled, resolver)
 fs.rmSync(OUT, { recursive: true, force: true })
 const nWired = wireFiles(tokens, report, inventory.cvas)
+// A component token that no class reads is not emitted: `set` on it would move nothing.
+// Tokens that came from the repo's own GTC-named CSS variables are read by that CSS and stay.
+{
+  const read = new Set(report.wire.map(w => w.token))
+  report.unread = []
+  for (const [p, t] of tokens) {
+    if (!p.startsWith('component.') || read.has(p) || [...t.sources].some(x => x.startsWith('css var'))) continue
+    tokens.delete(p); report.unread.push(p)
+  }
+  // which files were read as UI components and which as screens: confirm, or rerun with --ui <path,...>
+  report.screens = [...ELEM].filter(([, v]) => v.screen).map(([e]) => e).sort()
+  report.components = [...new Set([...ELEM].filter(([, v]) => !v.screen).map(([e]) => elemPath(e).split('.')[0]))].sort()
+  // classes still on Tailwind's own scale (a value per breakpoint, a second value in one part)
+  report.offToken = report.conflicts.filter(c => c.token.startsWith('component.')).length
+}
 const nFiles = emit(tokens, report)
 // shadcn: the app keeps reading its cssVars; _bridge.css points them at the GTC tokens (tokens-sync css var names).
 if (SHADCN) fs.writeFileSync(path.join(OUT, '_bridge.css'), `:root, .dark {\n${Object.entries(SHADCN_BRIDGE).filter(([, t]) => tokens.has(t))
@@ -1174,6 +1244,7 @@ const counts = {
   unreachable: report.unreachable.length, offScale: report.offScale.length,
   rawLiteral: report.rawLiteral.length, nearDuplicate: report.nearDuplicate.length,
   unnamedRole: report.unnamedRole.length, unmappable: report.unmappable.length,
+  screenColors: report.screenColors.length, screens: report.screens.length, components: report.components.length, unread: report.unread.length,
   bindings: report.bindings.length, conflicts: report.conflicts.length,
   compoundVariants: report.compoundVariants.length, shadcn: SHADCN,
   wiredFiles: nWired, wiredClasses: report.wire.length,
