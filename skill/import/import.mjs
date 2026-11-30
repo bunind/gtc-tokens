@@ -889,7 +889,7 @@ function build(inventory, compiled, resolver) {
         }
         const mode = at.size || 'medium', token = put(`component.${e}.${dimId}`, 'dimension', mode, a, from)
         if (at.pos != null && !hit.state && !hit.cls.includes(':') && !/infinity/.test(String(r.value ?? hit.value)))
-          wire.push({ file: at.file, pos: at.pos, end: at.end, cls: hit.cls, token, mode, value: a, element: e })
+          wire.push({ file: at.file, pos: at.pos, end: at.end, cls: hit.cls, prop: hit.prop, token, mode, value: a, element: e })
       }
       continue
     }
@@ -957,8 +957,19 @@ function build(inventory, compiled, resolver) {
   }
 
   const moved = Object.fromEntries(report.renamedDefault.map(r => [r.from, r.to]))
-  report.wire = wire.map(w => ({ ...w, token: moved[w.token] || w.token }))
-    .filter(w => props.get(w.cls).size === 1 && tokens.get(w.token)?.modes.get(w.mode) === w.value)
+  // A class that sets one property is rewritten to read its token. Three families set a
+  // companion too and are rewritten whole: size-N (width + height, one class per token),
+  // text-sm (font-size, the line-height ratio is kept as a modifier), border (width, the
+  // style comes with the utility). Any other multi-property class (sr-only, container) stays.
+  const lhOf = c => (compiled.vars.light.get(`${c}--line-height`) || '').replace(/\s+/g, '')
+  const need = c => [...props.get(c)].filter(p => !/-style$|^line-height$/.test(p))
+  const family = c => /^size-/.test(c) || /^border(-[xytrbl])?(-\d+)?$/.test(c) || (/^text-/.test(c) && lhOf(c))
+  const all = wire.map(w => ({ ...w, token: moved[w.token] || w.token, lh: props.get(w.cls).has('line-height') ? lhOf(w.cls) : '' }))
+    .filter(w => tokens.get(w.token)?.modes.get(w.mode) === w.value)
+  const key = w => `${w.file}:${w.pos}:${w.cls}`
+  const got = new Map()
+  for (const w of all) got.set(key(w), (got.get(key(w)) || new Set()).add(w.prop))
+  report.wire = all.filter(w => props.get(w.cls).size === 1 || (family(w.cls) && need(w.cls).every(p => got.get(key(w)).has(p))))
 
   // near-duplicate colors (§6.4 — the drift finding)
   const colors = [...tokens].filter(([p, t]) => p.startsWith('global.color.') && !p.includes('.opacity.') && typeof t.modes.get('light') === 'string' && t.modes.get('light').startsWith('#'))
@@ -1021,17 +1032,18 @@ function wireFiles(tokens, report, cvas) {
   }
   const done = []
   for (const w of report.wire) {
-    const m = /^([a-z]+(?:-[a-z]+)*)-([^-]+)$/.exec(w.cls)
+    const m = (/^border(-[xytrbl])?$/.test(w.cls) && [w.cls, w.cls]) || /^([a-z]+(?:-[a-z]+)*)-([^-]+)$/.exec(w.cls)
     if (!m || (sized(w.token) && bad.has(w.element))) continue
     const hint = /^(text|border(-[xytrblse])?|outline|ring|decoration|stroke)$/.test(m[1]) ? 'length:' : ''
-    const to = `${m[1]}-(${hint}--${w.token.replaceAll('.', '-')})`
+    const util = m[1] === 'size' ? (w.prop === 'width' ? 'w' : 'h') : m[1]
+    const to = `${util}-(${hint}--${w.token.replaceAll('.', '-')})${w.lh ? `/[${w.lh}]` : ''}`
     at(w.file).push({ pos: w.pos, end: w.end, cls: w.cls, to })
     done.push({ file: w.file, class: w.cls, to })
   }
   for (const [rel, es] of edits) {
     let text = fs.readFileSync(path.join(REPO, rel), 'utf8')
     const lits = new Map()
-    for (const e of es) if (e.cls) (lits.get(e.pos) || lits.set(e.pos, { end: e.end, map: {} }).get(e.pos)).map[e.cls] = e.to
+    for (const e of es) if (e.cls) { const l = lits.get(e.pos) || lits.set(e.pos, { end: e.end, map: {} }).get(e.pos); if (!(l.map[e.cls] || '').split(' ').includes(e.to)) l.map[e.cls] = l.map[e.cls] ? `${l.map[e.cls]} ${e.to}` : e.to }
     const ops = [...es.filter(e => !e.cls), ...[...lits].map(([pos, { end, map }]) => {
       const raw = text.slice(pos, end)
       return { pos, end, to: raw[0] + raw.slice(1, -1).split(/(\s+)/).map(c => map[c] || c).join('') + raw.at(-1) }
