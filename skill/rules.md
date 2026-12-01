@@ -1,7 +1,7 @@
 # GTC rules: frozen contract
 
 Source: https://buninux.com/design-tokens (1 Dec 2026 version)
-Article text sha256 (first 16): `65fcba17205ccb5d`
+Article text sha256 (first 16): `ec1570b614a74446`. Method: text nodes of the page outside `<script>` / `<style>` (Python `html.parser`), joined, whitespace collapsed to single spaces, UTF-8, sha256.
 
 Every rule below quotes the article word for word. A gap counts only if it breaks a numbered rule here. If the article changes, update only the rules whose quoted text changed, then re-hash.
 
@@ -30,7 +30,7 @@ Kind: **check** means `validate.py` must reject a token that breaks it. **prose*
 
 | # | Rule | Quote | Section | Kind |
 |---|---|---|---|---|
-| GL1 | The token type fills the Element slot in Global | "In Global, which has no UI element, the parameter type fills this slot (e.g. color, radius)." / Global card: "Sets system-shared token types: typography, size-units, colors, effects, borders, radius, motion, and z-index." | Taxonomy rules, Token groups | check |
+| GL1 | The token type fills the Element slot in Global | "In Global, which has no UI element, the parameter type fills this slot (e.g. color, radius)." / "The subgroup is always the second level of a Global token name, right after global: global.radius.8." / Global card: "Sets system-shared token types: typography, size-units, colors, effects, borders, radius, motion, and z-index." | Taxonomy rules, Global tokens, Token groups | check |
 | GL2 | Types are DTCG types; none are invented | "In GTC, none of the token types are invented. Each one maps to a type from the Design Tokens Community Group (DTCG)" | Token types | check |
 | GL3 | Default types: size-unit, color, opacity, font-family, font-size, line-height, font-weight, letter-spacing, radius, border, shadow, blur, motion, z-index | "The GTC model defines the following token types by default" | Token types | prose: the template ships them; "by default" is not a closed list |
 | GL4 | Leave out types the product doesn't use | "If our product won't need a particular type, it's better to leave it outside the system." | Token types | prose |
