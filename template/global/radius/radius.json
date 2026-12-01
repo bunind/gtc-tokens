@@ -1,11 +1,11 @@
 {
   "global": {
     "radius": {
-      "0": { "$type": "dimension", "$value": "0px" },
-      "4":   { "$type": "dimension", "$value": "4px" },
-      "8":   { "$type": "dimension", "$value": "8px" },
-      "12":   { "$type": "dimension", "$value": "12px" },
-      "full": { "$type": "dimension", "$value": "1000px" }
+      "0": {"$type": "dimension", "$value": {"value": 0, "unit": "px"}},
+      "4": {"$type": "dimension", "$value": {"value": 4, "unit": "px"}},
+      "8": {"$type": "dimension", "$value": {"value": 8, "unit": "px"}},
+      "12": {"$type": "dimension", "$value": {"value": 12, "unit": "px"}},
+      "full": {"$type": "dimension", "$value": {"value": 1000, "unit": "px"}}
     }
   }
 }

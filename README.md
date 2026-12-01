@@ -1,10 +1,11 @@
 # GTC Design Tokens
 
-Skill and template for the **[GTC tokens model](https://buninux.com/design-tokens)**. GTC is a design token framework that helps product teams and AI manage and scale tokens in large-scale UI systems. The model is built around three principles:
+Skill and template for the **[GTC tokens model](https://buninux.com/design-tokens)**. GTC is a design token framework that helps product teams and AI manage and scale tokens in large-scale UI systems. The model solves four problems:
 
 - **Naming**: how to name tokens so they stay clear as the system grows.
 - **Composition**: how to group tokens so they're easy to manage and extend.
 - **Scope**: how far a change travels, so a value updates globally, per theme, or per component, and never further than it needs to.
+- **Predictability**: strict token groups make every level a logical position, so the next token name can be written without looking it up.
 
 You can teach AI to use the model by installing the `/gtc-tokens` skill.
 
@@ -47,7 +48,7 @@ The importer installs nothing. It uses `typescript`, `postcss` and `@tailwindcss
 .button { background: var(--theme-button-primary-surface); height: var(--component-button-size); }
 ```
 
-Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`; `data-component="button" data-size="small"` on a component's own element. Python 3 only, no dependencies. Figma variables come in through [tokens-sync](https://github.com/bunind/tokens-sync), whose export `:sync` reads.
+Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`; `data-component="button" data-size="small"` on a component's own element. Python 3 only, no dependencies. Token files follow the DTCG Format Module 2025.10 (`{ "value": 16, "unit": "px" }`, colour objects, modes under `$extensions["com.buninux.mode"]`); `python3 skill/migrate.py <token-root>` rewrites a set written in the older string notation. Figma variables come in through [tokens-sync](https://github.com/bunind/tokens-sync), whose export `:sync` reads.
 
 ## What's here
 
