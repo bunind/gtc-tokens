@@ -89,6 +89,8 @@ def walk(node, path, tokens, raws, nodes, typ=None):
 THEME_MODES = {"light", "dark", "high-contrast", "ios", "android"}
 SIZE_MODES = {"2xsmall", "xsmall", "small", "medium", "large", "xlarge", "2xlarge"}
 GROUPS = ("global", "theme", "component")
+# in Global the Element slot is the token type's subgroup (the article: "the parameter type fills this slot")
+GLOBAL_SUBGROUPS = {"color", "typography", "effects", "radius", "border", "size-unit", "motion", "z-index"}
 # ponytail: a mode named by layout or screen can only be caught by a word list; the rule pass
 # (:audit `role-based names`) covers the names this list does not know
 # the states the article names (default, hover, active, disabled) plus focus / pressed; a default
@@ -171,6 +173,8 @@ def check(data):
             if bad_shape(node.get("$type"), v):
                 errors.append(f"not a DTCG 2025.10 {node['$type']} value (run the skill's migrate.py): {name} = {json.dumps(v)}")
         el = (name.split(".") + [""])[1]
+        if name.startswith("global.") and el not in GLOBAL_SUBGROUPS:
+            errors.append(f"global level 2 is not a token-type subgroup ({', '.join(sorted(GLOBAL_SUBGROUPS))}): {name}")
         if not name.startswith("global.") and "-" in el and el.rsplit("-", 1)[-1] in TYPE_WORDS:
             errors.append(f"element named by context, not design role (make the part a level: {el.replace('-', '.')}): {name}")
         for seg in set(name.split(".")[:-1]) & STATES:
@@ -261,6 +265,7 @@ def selftest():
         "draft-format modes": {"global": g, "theme": {"a": {"$type": "color", "$value": "{global.color.base.1}", "$extensions": {"mode": {"dark": "{global.color.base.1}"}}}}},
         "scale key not factual": {"global": {**g, "border": {"2": {"$type": "dimension", "$value": {"value": 1, "unit": "px"}}}}},
         "no tokens found": {},
+        "not a token-type subgroup": {"global": {**g, "primary": {"color": g["color"]["base"]["1"]}}},
         "names a value, not the value": {"global": {**g, "size-unit": {"small": al("dimension", {"value": 12, "unit": "px"})}}},
         "names a value, not a step": {"global": {"color": {"white": g["color"]["base"]["1"]}}},
         "not a DTCG 2025.10 shadow": {"global": {**g, "effects": {"shadow": {"1": al("shadow", {"color": "#000", "offsetX": "0px",
