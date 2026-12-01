@@ -138,13 +138,15 @@ try {
   const mt = readTokens(maps.out)
   assert.deepStrictEqual(Object.keys(mt['component.pill.size']?.$extensions?.['com.buninux.mode'] ?? {}).sort(), ['large', 'medium', 'small'], 'size map did not give component.pill.size three modes')
   assert.ok(mt['theme.pill.primary.text'] && mt['theme.pill.danger.text'], 'a class shared by two variants gave only one role')
-  assert.ok(!Object.keys(mt).some(n => n.includes('.raw.')), 'transparent was minted as a colour token')
+  assert.ok(!Object.keys(mt).some(n => n.includes('.custom.')), 'transparent was minted as a colour token')
   const mrep = JSON.parse(fs.readFileSync(path.join(maps.out, '_import-report.json'), 'utf8'))
   assert.ok(mrep.unreachable.some(u => u.expr.includes('other[size]')), 'a map from another file was dropped without a report')
 
   // 11 — a literal colour that equals a Tailwind palette step takes the step's name, not a hex key
   assert.ok(Object.keys(tokens).some(n => n.startsWith('global.color.zinc.')), 'shadcn oklch roles were not named by palette step')
-  assert.ok(!tokens['global.color.raw.ffffff'], 'white was minted as a raw hex beside global.color.white')
+  assert.ok(tokens['global.color.base.0'] && !tokens['global.color.white'], 'white was not read as the lightest neutral step global.color.base.0')
+  const valueNamed = Object.keys(tokens).filter(n => n.startsWith('global.color.') && /^(white|black|[0-9a-f]{6}([0-9a-f]{2})?)$/.test(n.split('.').pop()) && !/^\d+$/.test(n.split('.').pop()))
+  assert.deepStrictEqual(valueNamed, [], `global colour named by its value: ${valueNamed}`)
 
   // 12 — part owners: a folder that groups a component's parts (data-table/*) owns them, and a helper
   // declared inside another component's file is that component's part

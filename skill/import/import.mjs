@@ -210,6 +210,9 @@ const SIZE_KEYS = {
   '2xs': '2xsmall', xs: 'xsmall', sm: 'small', default: 'medium', md: 'medium',
   base: 'medium', lg: 'large', xl: 'xlarge', '2xl': '2xlarge',
 }
+const VALUE_STEP = { 'global.color.white': 'global.color.base.0', 'global.color.black': 'global.color.base.10' }
+const COLOR_WORDS = new Set(['white', 'black', 'gray', 'grey', 'slate', 'zinc', 'neutral', 'stone', 'red', 'orange', 'amber',
+  'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose'])
 const VARIANT_KEYS = { default: 'primary', destructive: 'danger', error: 'danger' }
 
 // Component or screen is read from how a file is used, never from its folder: a file that 2+ other
@@ -847,9 +850,17 @@ function build(inventory, compiled, resolver) {
     }
     return put(p, type, 'light', value, source)
   }
+  // a Global colour's last level is a step or a role, never the value's name (global.color.base.0, not .white):
+  // white / black join the neutral ramp; a lone hue word or a raw hex becomes a custom step to name by role
   const globalColor = (varName, hex, source) => {
     const named = varName && /^color-(.+)$/.exec(varName)
-    const p = named ? 'global.color.' + segs(named[1]) : PALETTE.get(hex) || 'global.color.raw.' + hex.slice(1)
+    let p = named ? 'global.color.' + segs(named[1]) : PALETTE.get(hex) || null
+    p = VALUE_STEP[p] ?? p
+    if (!p || COLOR_WORDS.has(p.split('.').pop())) {
+      const custom = 'global.color.custom.' + hex.slice(1)   // renamed to custom.N, light → dark, at the end
+      if (p) report.unnamedRole.push({ token: custom, var: '--' + varName, value: hex, why: 'colour named by its value — propose a role or a ramp step' })
+      p = custom
+    }
     if (!named && !PALETTE.has(hex)) report.offScale.push({ token: p, value: hex, from: source })
     return putGlobal(p, 'color', hex, source)
   }
@@ -1149,6 +1160,20 @@ function build(inventory, compiled, resolver) {
     const med = t.modes.get('medium') ?? t.modes.get('small') ?? [...t.modes.values()][0]
     for (const need of ['small', 'medium', 'large']) {
       if (!t.modes.has(need)) { t.modes.set(need, med); report.filledModes.push({ token: p, mode: need, mirrored: med }) }
+    }
+  }
+
+  // custom colours: hex keys → ordered steps custom.1 … N, light → dark (a step in order, never the value)
+  {
+    const lum = h => [1, 3, 5].reduce((s, i, k) => s + [0.2126, 0.7152, 0.0722][k] * parseInt(h.slice(i, i + 2), 16), 0)
+    const hexKeyed = [...tokens.keys()].filter(p => /^global\.color\.custom\.[0-9a-f]{6,8}$/.test(p))
+      .sort((a, b) => lum('#' + b.split('.').pop()) - lum('#' + a.split('.').pop()))
+    const to = new Map(hexKeyed.map((p, i) => [p, 'global.color.custom.' + (i + 1)]))
+    if (to.size) {
+      const swap = v => typeof v === 'string' ? v.replace(/global\.color\.custom\.[0-9a-f]{6,8}\b/g, m => to.get(m) ?? m) : v
+      for (const [from, dest] of to) { tokens.set(dest, tokens.get(from)); tokens.delete(from) }
+      for (const t of tokens.values()) for (const [m, v] of t.modes) t.modes.set(m, swap(v))
+      for (const [k, v] of Object.entries(report)) if (Array.isArray(v)) report[k] = JSON.parse(swap(JSON.stringify(v)))
     }
   }
 
