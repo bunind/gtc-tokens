@@ -100,7 +100,7 @@ Modes live under `$extensions`, in the vendor key `com.buninux.mode` [DTCG asks 
 
 ```json
 "3": { "$type": "color",
-       "$value": { "colorSpace": "srgb", "components": [0.3882, 0.4, 0.9451], "hex": "#6366f1" },
+       "$value": { "colorSpace": "srgb", "components": [0.5569, 0.5647, 0.9608], "hex": "#8e90f5" },
        "$extensions": { "com.buninux.mode": {
          "ocean": { "colorSpace": "srgb", "components": [0.0549, 0.4549, 0.5647], "hex": "#0e7490" } } } }
 ```
@@ -110,13 +110,13 @@ Theme tokens keep aliasing the same Global steps per theme mode, so light, dark 
 ## Alias direction
 
 - **Global** aliases nothing — the source of truth for raw values.
-- **Theme** and **Component** reference Global. A Component token may route through Theme when its value changes with a visual mode — see below. Theme never references Component.
+- **Theme** and **Component** reference Global — never a token of their own group. A Component token may route through Theme when its value changes with a visual mode — see below. Theme never references Component.
 - The one rule that never bends: a token can never resolve back to itself, directly or through a chain — **no cycles**.
 - A value resolves straight into a Component, or passes through a Theme first — only as far as it needs to go.
 
-The default flow: Component aliases Global for structural values; a component's look lives in Theme [`theme.button.*`], never as Component color tokens. The edge case: a structural value that must switch on a theme mode routes through Theme first. Say text should be bolder in light mode and thinner in dark: `component.button.font-weight → theme.button.font-weight`, with modes `light → {global.typography.font-weight.bold}`, `dark → {global.typography.font-weight.regular}`. The group is decided by *what the value varies by* [theme mode → Theme], not by token type.
+The default flow: Component aliases Global for structural values; a component's look lives in Theme [`theme.button.*`], never as Component color tokens. The edge case: a structural value that must switch on a theme mode routes through Theme first. Say text should be bolder in light mode and thinner in dark: `component.button.font-weight → theme.button.font-weight`, with modes `light → {global.typography.font-weight.700}`, `dark → {global.typography.font-weight.400}`. The group is decided by *what the value varies by* [theme mode → Theme], not by token type.
 
-`validate.py` enforces this: every `{alias}` resolves, no `global.*` token holds an alias, no `theme.*` / `component.*` token stores a raw value, and no reference cycle exists. It also enforces the model rules it can see mechanically — no color tokens under `component.*`, factual numeric scale keys [`size-unit.12` = 12px, `opacity.8` = `0.08`; effects keys are elevation roles and exempt], no theme and size modes mixed in one token, no theme or size mode on a Global token [a Global mode is a brand], no brand or combined mode [`ocean-dark`] on a Theme or Component token, no colour ramp mixing two step-key schemes [`red.1 … 5` beside `red.600`], `$value` mirroring the default mode [`light` / `medium`], every token starting with `global` / `theme` / `component`, no Theme token aliasing a Component token, no Component token whose alias chain ends in a colour [whatever `$type` it declares], no State [`hover`, `disabled`] before the last level, no Element named by context plus type [`sidebar-text`, `badge-color`], no mode named after a layout or screen [`tablet`, `dashboard`], no Global last level naming a value [`size-unit.small`, `color.white`, `color.indigo`; see Scale keys], a root that holds at least one token, and DTCG 2025.10 value shapes and units [no `"16px"` or `"#fff"` strings, shadow layers included; `px`/`rem`, `ms`/`s`; a `$type` on a group applies to its tokens; no `$extensions.mode`]. Run `python3 validate.py`.
+`validate.py` enforces this: every `{alias}` resolves, no `global.*` token holds an alias, no `theme.*` / `component.*` token stores a raw value, and no reference cycle exists. It also enforces the model rules it can see mechanically — no color tokens under `component.*`, factual numeric scale keys [`size-unit.12` = 12px, `opacity.8` = `0.08`; effects keys are elevation roles and exempt], no theme and size modes mixed in one token, no theme mode on a Component token [route it through Theme] and no size mode on a Theme token, no Theme aliasing Theme or Component aliasing Component, no Theme or Component name over five levels, no theme or size mode on a Global token [a Global mode is a brand], no brand or combined mode [`ocean-dark`] on a Theme or Component token, no colour ramp mixing two step-key schemes [`red.1 … 5` beside `red.600`], `$value` mirroring the default mode [`light` / `medium`], every token starting with `global` / `theme` / `component`, no Theme token aliasing a Component token, no Component token whose alias chain ends in a colour [whatever `$type` it declares], no State [`hover`, `disabled`] before the last level, no Element named by context plus type [`sidebar-text`, `badge-color`], no mode named after a layout or screen [`tablet`, `dashboard`], no Global last level naming a value [`size-unit.small`, `duration.fast`, `color.white`, `color.indigo`; see Scale keys], a root that holds at least one token, and DTCG 2025.10 value shapes and units [no `"16px"` or `"#fff"` strings, shadow layers included; `px`/`rem`, `ms`/`s`; a `$type` on a group applies to its tokens; no `$extensions.mode`]. Run `python3 validate.py`.
 
 ## Working the tokens
 
@@ -145,13 +145,13 @@ Global holds raw values and aliases nothing. Theme and Component never store raw
 - *"Add a danger / semantic variant"* → add a theme token aliasing `{global.color.red.3}` [e.g. `theme.button.danger.surface`] — the variant's look is complete in Theme; Component holds no color tokens to repoint.
 - *"Add a new component [e.g. card]"* → copy `component/button/` to `component/card/`, rename the `button` key to `card`, repoint the structural aliases at `{global.*}` per size mode [e.g. `component.card.radius` from `{global.radius.*}`], and add `theme/card/` if it needs its own look [e.g. `theme.card.surface`].
 
-**Authoring shape** [DTCG]: a token is `{ "$type": …, "$value": … }`. Alias another token with `"$value": "{group.path.to.token}"`. For modes, put per-mode values under `$extensions["com.buninux.mode"]` and mirror the default in `$value`. Values follow the DTCG Format Module 2025.10; a tree in the older string notation [`"16px"`, `"#6366f1"`, `$extensions.mode`] is rewritten by the skill's `migrate.py <token-root>`.
+**Authoring shape** [DTCG]: a token is `{ "$type": …, "$value": … }`. Alias another token with `"$value": "{group.path.to.token}"`. For modes, put per-mode values under `$extensions["com.buninux.mode"]` and mirror the default in `$value`. Values follow the DTCG Format Module 2025.10; a tree in the older string notation [`"16px"`, `"#8e90f5"`, `$extensions.mode`] is rewritten by the skill's `migrate.py <token-root>`.
 
 ## Value type formats
 
 | `$type`       | format                      | example                                     |
 |---------------|-----------------------------|---------------------------------------------|
-| `color`       | object: `colorSpace`, `components`, optional `alpha`, 6-digit `hex` fallback | `{ "colorSpace": "srgb", "components": [0.3882, 0.4, 0.9451], "hex": "#6366f1" }` |
+| `color`       | object: `colorSpace`, `components`, optional `alpha`, 6-digit `hex` fallback | `{ "colorSpace": "srgb", "components": [0.5569, 0.5647, 0.9608], "hex": "#8e90f5" }` |
 | `dimension`   | object: `value` + `unit` [`px` / `rem`] | `{ "value": 16, "unit": "px" }`  |
 | `number`      | unitless number             | `1.5` [line-height, opacity 0–1, z-index]   |
 | `fontWeight`  | number                      | `500`                                       |
@@ -236,14 +236,14 @@ These are *token types*, not folders. Related types share one folder/file under 
 
 ## Scale keys
 
-Each token type's keys are the actual scale. A Global last level is the value itself, a step in order, or a role — never the value's name: `size-unit.12` ✓ `size-unit.small` ✗, `color.base.0` ✓ `color.white` ✗, `color.brand` ✓ `color.indigo` ✗. **Numeric keys are factual** — `size-unit.12` is `12px`, `font-size.16` is `16px`, `radius.8` is `8px`. The key *is* the value, so an agent never has to guess. The steps listed below are the starter template's defaults, **not a closed set**: a project extends any scale with new factual keys (`size-unit.14`, `font-size.11`, new ramp steps) whenever its design uses the value — membership in these lists is never an audit finding. Conventions per type:
+Each token type's keys are the actual scale. A Global last level is the value itself, a step in order, or a role — never the value's name: `size-unit.12` ✓ `size-unit.small` ✗, `color.base.0` ✓ `color.white` ✗, `color.brand` ✓ `color.indigo` ✗. Anything that can be named by its value is: **numeric keys are factual** — `size-unit.12` is `12px`, `font-size.16` is `16px`, `radius.8` is `8px`, `font-weight.700` is `700`, `duration.200` is `200ms`. A decimal or negative value keeps one level with hyphens [`line-height.1-5` = `1.5`, `letter-spacing.-0-2` = `-0.2px`]. Only what can't be named by its value — a colour, a shadow, an easing curve, a stacking layer — takes a step or a role. The key *is* the value, so an agent never has to guess. The steps listed below are the starter template's defaults, **not a closed set**: a project extends any scale with new factual keys (`size-unit.14`, `font-size.11`, new ramp steps) whenever its design uses the value — membership in these lists is never an audit finding. Conventions per type:
 
 - **color** — neutral ramp `base.0…base.10`, light → dark [`base.0` = `#ffffff`, `base.10` = `#0a0a0a`]. Hue ramps `brand`, `blue`, `red`, `green`, `yellow`, `orange`, `teal`, `purple` each run `1…5`, light → dark [`3` is the mid/base hue].
 - **opacity** — nested under color, so the path is `global.color.opacity.N`, **not** `global.opacity.N`. Keys `0, 8, 16, 24, 32, 48, 64, 80, 100` = percent; value is `0–1`.
 - **size-unit** — `0, 1, 2, 4, 6, 8, 12, 16, 20, 24, 28, 32, 40, 44` [px].
 - **radius** — `0, 4, 8, 12, full` [`full` = `1000px`, a pill].
 - **border** — widths `0, 1, 2, 4` [px]; stroke styles `style.{solid, dashed, dotted}`.
-- **typography** — `font-size` is numeric [`12…30`, px]; `line-height` and `letter-spacing` use semantic role keys `title / text / label`; `font-weight` is `regular / medium / bold`; `font-family` is `sans / mono`.
+- **typography** — `font-size` is numeric [`12…30`, px]; `line-height` `1-1, 1-2, 1-75` [unitless]; `letter-spacing` `-0-2, 0, 0-4` [px]; `font-weight` `400, 500, 700`; `font-family` is `sans / mono` [a family is a role, not a measurable value].
 - **effects** — `shadow.1…3` and `blur.1…3` [low → high elevation].
-- **motion** — `easing.{linear, ease-in, ease-out, ease-in-out}`, `duration.{fast, normal, slow}`.
+- **motion** — `easing.{linear, ease-in, ease-out, ease-in-out}`, `duration.{100, 200, 300}` [ms].
 - **z-index** — role keys `base, dropdown, sticky, overlay, modal, toast, tooltip` [low → high].

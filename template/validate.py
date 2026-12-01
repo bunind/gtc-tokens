@@ -14,7 +14,9 @@ chain ends in a colour (whatever $type it declares), a State (hover, disabled) t
 context plus type (sidebar-text, badge-color), a value in the DTCG draft string notation ("16px", "#fff":
 DTCG 2025.10 wants { value, unit } and a colour object — migrate.py rewrites a tree), a mode named after a layout or screen
 (tablet, dashboard), a Global last level that names a value instead of a step or role
-(size-unit.small, color.white, color.indigo, color.raw.2563eb), a DTCG 2025.10 shape or unit
+(size-unit.small, duration.fast, color.white, color.indigo, color.raw.2563eb), a theme aliasing a theme
+token or a component aliasing a component token, a theme mode on a component token or a size mode on a
+theme token, a theme/component name over five levels, a DTCG 2025.10 shape or unit
 broken anywhere (inside a shadow too; a $type set on a group applies to its tokens), or a root
 that holds no tokens at all.
 A mode word appearing in a token path is fine — it can be a Classifier/Identifier naming
@@ -96,9 +98,21 @@ STATES = {"default", "hover", "active", "focus", "disabled", "pressed"}
 # in another element (card-badge) cannot be told from alert-dialog here and is left to the rule pass
 TYPE_WORDS = {"color", "typography", "text", "spacing", "size", "radius", "border", "surface", "icon", "shadow", "font"}
 LAYOUT_MODES = {"phone", "tablet", "mobile", "desktop", "expanded", "marketing", "dashboard"}
-# Global scales whose last level is the value itself (global.size-unit.12 = 12px); `12-8` = 12.8px
-FACTUAL = ("global.size-unit.", "global.radius.", "global.border.", "global.typography.font-size.", "global.color.opacity.")
-FACTUAL_KEY = re.compile(r"\d+(-\d+)?")
+# Global scales whose last level is the value itself (global.size-unit.12 = 12px); `12-8` = 12.8px, `-0-2` = -0.2
+# (the article: a size is named by its value; only what can't be — a colour, a shadow, a curve — takes a step or role)
+FACTUAL = ("global.size-unit.", "global.radius.", "global.border.", "global.typography.font-size.", "global.color.opacity.",
+           "global.typography.line-height.", "global.typography.letter-spacing.", "global.typography.font-weight.",
+           "global.motion.duration.")
+FACTUAL_KEY = re.compile(r"-?\d+(-\d+)?")
+MAX_LEVELS = 5   # Group, Element, Classifier, Identifier, State: a Theme or Component name takes up to five
+
+def factual(name, t, v, n):
+    """True when a raw value equals what its factual key says (duration keys are ms)."""
+    if t == "dimension": return v == {"value": n, "unit": "px"}
+    if t == "duration": return isinstance(v, dict) and v.get("value", 0) * (1000 if v.get("unit") == "s" else 1) == n
+    if t == "number": return v == (n / 100 if ".opacity." in name else n)
+    if t == "fontWeight": return v == n
+    return True
 FACTUAL_ROLES = {"full"}   # radius.full = a pill
 # ponytail: a colour named by its value is caught by CSS/Tailwind hue words and hex; a rarer colour
 # word (salmon, khaki) is left to the :audit rule pass `value-named global`
@@ -126,6 +140,8 @@ def check(data):
                 errors.append(f"global aliases out (forbidden): {name} -> {{{r}}}")
             elif name.startswith("theme.") and r.startswith("component."):
                 errors.append(f"theme aliases component (forbidden): {name} -> {{{r}}}")
+            elif name.split(".")[0] == r.split(".")[0]:
+                errors.append(f"{r.split('.')[0]} aliases {r.split('.')[0]} (alias Global; a Component may route through Theme): {name} -> {{{r}}}")
     # Limit: raws also holds global $values (raw by design); filter them out here rather than branch in walk()
     for name, vals in raws.items():
         if not name.startswith("global."):
@@ -170,13 +186,21 @@ def check(data):
             errors.append(f"global key names a value, not the value itself (global.size-unit.12 = 12px): {name}")
         if name.startswith("global.color.") and ".opacity." not in name and (key in COLOR_WORDS or HEX_KEY.fullmatch(key)):
             errors.append(f"global key names a value, not a step or role (global.color.base.0, global.color.brand): {name}")
-        # effects keys (shadow.1…3, blur.1…3) are elevation roles, not factual px
-        if name.startswith("global.") and key.isdigit() and not name.startswith("global.effects."):
+        # effects keys (shadow.1…3, blur.1…3) are elevation steps, not factual px
+        if name.startswith("global.") and FACTUAL_KEY.fullmatch(key) and not name.startswith("global.effects.") \
+                and (name.startswith(FACTUAL) or node.get("$type") == "dimension"):
+            n = float(key[0] + key[1:].replace("-", "."))
+            n = int(n) if n.is_integer() else n
             for v in [node["$value"], *modes.values()]:  # a brand value on a factual key must be factual too
-                if node.get("$type") == "dimension" and v != {"value": int(key), "unit": "px"}:
-                    errors.append(f'scale key not factual: {name} = {json.dumps(v)} (expected {int(key)}px)')
-                if ".opacity." in name and node.get("$type") == "number" and v != int(key) / 100:
-                    errors.append(f'scale key not factual: {name} = {v} (expected {int(key) / 100})')
+                if not factual(name, node.get("$type"), v, n):
+                    errors.append(f"scale key not factual: {name} = {json.dumps(v)} (the key {key} is the value)")
+        if not name.startswith("global.") and len(name.split(".")) > MAX_LEVELS:
+            errors.append(f"more than {MAX_LEVELS} levels (Group, Element, Classifier, Identifier, State): {name}")
+        # theme modes live in Theme, size modes in Component; a structural value that switches on the theme routes through Theme
+        if name.startswith("component.") and modes.keys() & THEME_MODES:
+            errors.append(f"theme mode on a component token (route through Theme: {name} -> {{theme.{name.split('.', 1)[1]}}}): {name}")
+        if name.startswith("theme.") and modes.keys() & SIZE_MODES:
+            errors.append(f"size mode on a theme token (size modes live in Component): {name}")
         # a mode on a global token is a brand; theme and size modes belong to theme.* / component.*
         if name.startswith("global.") and modes.keys() & (THEME_MODES | SIZE_MODES):
             errors.append(f"theme/size mode on a global token (global modes are brands): {name} [{', '.join(modes)}]")
@@ -244,12 +268,28 @@ def selftest():
         "not a DTCG 2025.10 dimension value": {"global": {**g, "blur": {"1": al("dimension", {"value": 4, "unit": "em"})}}},
         "component token resolves to a colour (looks live in theme): component.b.fill": {"global": {"color": {"$type": "color", "base": {"1": {"$value": g["color"]["base"]["1"]["$value"]}}}},
                                              "component": {"b": {"fill": {"$value": "{global.color.base.1}"}}}},
+        "theme aliases theme": {"global": g, "theme": {"a": al("color", "{global.color.base.1}"), "b": al("color", "{theme.a}")}},
+        "component aliases component": {"global": g, "component": {"b": {"r": al("dimension", "{global.radius.8}"), "s": al("dimension", "{component.b.r}")}}},
+        "theme mode on a component token": {"global": g, "component": {"b": {"r": al("dimension", "{global.radius.8}", {"light": "{global.radius.8}", "dark": "{global.radius.8}"})}}},
+        "size mode on a theme token": {"global": g, "theme": {"a": al("color", "{global.color.base.1}", {"small": "{global.color.base.1}", "medium": "{global.color.base.1}"})}},
+        "more than 5 levels": {"global": g, "theme": {"button": {"primary": {"blue": {"alpha": {"x": {"hover": al("color", "{global.color.base.1}")}}}}}}},
+        "names a value, not the value itself (global.size-unit.12 = 12px): global.typography.font-size.large":
+            {"global": {**g, "typography": {"font-size": {"large": al("dimension", {"value": 18, "unit": "px"})}}}},
+        "names a value, not the value itself (global.size-unit.12 = 12px): global.motion.duration.fast":
+            {"global": {**g, "motion": {"duration": {"fast": al("duration", {"value": 100, "unit": "ms"})}}}},
+        "not factual: global.typography.letter-spacing.-0-2": {"global": {**g, "typography": {"letter-spacing": {"-0-2": al("dimension", {"value": 0.2, "unit": "px"})}}}},
+        "not factual: global.typography.font-weight.700": {"global": {**g, "typography": {"font-weight": {"700": al("fontWeight", 600)}}}},
         "State always comes last): theme.button.default.primary": {"global": g, "theme": {"button": {"default": {"primary": al("color", "{global.color.base.1}")}}}},
     }
     for want, data in bad.items():
         errs = check(data)[1]
         assert any(want in e for e in errs), (want, errs)
-    ok = {"global": g, "theme": {"a": al("color", "{global.color.base.1}")}, "component": {"b": {"radius": al("dimension", "{global.radius.8}")}}}
+    ok = {"global": {**g, "typography": {"line-height": {"1-5": al("number", 1.5)}, "letter-spacing": {"-0-2": al("dimension", {"value": -0.2, "unit": "px"})},
+                                         "font-weight": {"700": al("fontWeight", 700)}},
+                     "motion": {"duration": {"150": al("duration", {"value": 0.15, "unit": "s"})}}},
+          "theme": {"a": al("color", "{global.color.base.1}"), "b": {"weight": al("fontWeight", "{global.typography.font-weight.700}",
+                    {"light": "{global.typography.font-weight.700}", "dark": "{global.typography.font-weight.700}"})}},
+          "component": {"b": {"radius": al("dimension", "{global.radius.8}"), "weight": al("fontWeight", "{theme.b.weight}")}}}
     assert check(ok)[1] == [], check(ok)[1]
     print("selftest OK")
 
