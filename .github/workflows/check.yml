@@ -1,0 +1,37 @@
+name: check
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: skill and template copies stay identical
+        run: |
+          diff -r skill/template template --exclude README.md --exclude validate.py --exclude css.py
+          diff skill/reference.md template/README.md
+          diff skill/validate.py template/validate.py
+          diff skill/css.py template/css.py
+      - name: validate both token sets
+        run: |
+          python3 template/validate.py
+          python3 skill/validate.py skill/template
+          python3 skill/validate.py --selftest
+          python3 skill/migrate.py --selftest
+      - name: tokens.css writer check
+        run: |
+          python3 skill/css.py --selftest
+          python3 template/css.py --selftest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: import extractor check
+        run: |
+          # import.mjs has no deps of its own: typescript / postcss / @tailwindcss/node
+          # resolve out of the target repo. The check needs a repo that supplies them, so
+          # one is built here and thrown away. Nothing is installed into this tree.
+          mkdir -p /tmp/deps && cd /tmp/deps
+          echo '{"name":"gtc-ci-deps","private":true}' > package.json
+          # typescript pinned to 6: the class scan uses the classic compiler API, which the
+          # TypeScript 7 native port dropped (see the --deps note in import.mjs).
+          npm i --no-save --silent typescript@6 postcss tailwindcss@4 @tailwindcss/node
+          node "$GITHUB_WORKSPACE/skill/import/check.mjs" /tmp/deps

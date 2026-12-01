@@ -1,0 +1,82 @@
+# GTC Design Tokens
+
+Skill and template for the **[GTC tokens model](https://buninux.com/design-tokens)**. GTC is a design token framework that helps product teams and AI manage and scale tokens in large-scale UI systems. The model solves four problems:
+
+- **Naming**: how to name tokens so they stay clear as the system grows.
+- **Composition**: how to group tokens so they're easy to manage and extend.
+- **Scope**: how far a change travels, so a value updates globally, per theme, or per component, and never further than it needs to.
+- **Predictability**: strict token groups make every level a logical position, so the next token name can be written without looking it up.
+
+You can teach AI to use the model by installing the `/gtc-tokens` skill.
+
+## Using as a Claude Code skill
+
+If you use [Claude Code](https://claude.com/claude-code), clone this repo and copy the skill into your skills folder:
+
+```bash
+git clone https://github.com/bunind/gtc-tokens.git
+cp -r gtc-tokens/skill ~/.claude/skills/gtc-tokens
+```
+
+Then in any Claude Code session, run `/gtc-tokens`. The skill lets you audit a token set against the GTC model, create tokens and components, sync with another `.json` file, import tokens out of a Tailwind codebase, start a new project from the bundled template, and write the tokens as one `tokens.css`.
+
+If you plan to edit the skill, symlink it instead of copying — a copy drifts from the repo:
+
+```bash
+ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
+```
+
+## Importing from code
+
+`:import` can extract GTC tokens from Tailwind v4 and shadcn-styled repos.
+
+- Extracted tokens are named by design role, with parts sitting under the component level, e.g. `component.card.title`.
+- The import's report lists unreachable classes and raw, off-scale and near-duplicate values.
+- `:sync` shows the diff and writes the files.
+
+Tailwind v3 is not supported, so upgrade to v4 first.
+
+The importer uses `typescript`, `postcss` and `@tailwindcss/node` from your repo. If one is missing, pass `--deps <dir>`. A TypeScript 7 repo needs a `--deps` dir with `typescript@6`.
+
+## Using the tokens in code
+
+`python3 css.py` writes `tokens.css` with one CSS variable per token and aliases as `var()`. Every `:new` project gets a copy, and the skill reruns it after each change. It needs Python 3 only, no dependencies. Link the file once:
+
+```css
+.button { background: var(--theme-button-primary-surface); height: var(--component-button-size); }
+```
+
+Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`, `data-component="button" data-size="small"` on the component's own element.
+
+Token files follow the DTCG Format Module 2025.10. For a set in the older string notation, run `python3 skill/migrate.py <token-root>`. Figma variables come in through [tokens-sync](https://github.com/bunind/tokens-sync), and `:sync` reads its export.
+
+## What's here
+
+- **`skill/`**: the `/gtc-tokens` Claude Code skill. Copy it into `~/.claude/skills/gtc-tokens/` to use. It bundles its own copy of the template so `:new` works standalone, and that copy stays identical to `template/`.
+
+- **`skill/import/`**: the `:import` extractor — `import.mjs` (no dependencies of its own) and `check.mjs`, which runs it against a shadcn button fixture and asserts the routing still holds. Run it after any change to `import.mjs`:
+
+  ```
+  mkdir -p /tmp/gtc-deps && cd /tmp/gtc-deps && echo '{"name":"d","private":true}' > package.json
+  npm i typescript@6 postcss tailwindcss@4 @tailwindcss/node
+  node <repo>/skill/import/check.mjs /tmp/gtc-deps
+  ```
+
+- **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Run `python3 validate.py` to check it against the GTC model and `python3 css.py` to write `tokens.css`.
+
+- **`template/README.md`**: the GTC rulebook, written for AI agents. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or editing a token.
+
+- **`.github/workflows/check.yml`**: CI for maintainers. On every push it confirms the skill's bundled copy of the template hasn't drifted from `template/`, that both token sets still pass `validate.py`, that `css.py` still writes every mode block, and that the `:import` extractor still produces a valid tree from its fixture.
+
+## Skill commands
+
+- `:audit` — review the token set against the GTC model.
+- `:create` — add tokens or a component.
+- `:sync` — sync tokens with another `.json` file.
+- `:import` — extract tokens from a Tailwind v4 codebase.
+- `:new` — start a new GTC project from the template.
+- `:css` — write the tokens as one `tokens.css`.
+
+## License
+
+[MIT LICENSE](LICENSE)
