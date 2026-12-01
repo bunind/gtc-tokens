@@ -7,13 +7,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: skill and template copies stay identical
         run: |
-          diff -r skill/template template --exclude README.md --exclude validate.py
+          diff -r skill/template template --exclude README.md --exclude validate.py --exclude css.py
           diff skill/reference.md template/README.md
           diff skill/validate.py template/validate.py
+          diff skill/css.py template/css.py
       - name: validate both token sets
         run: |
           python3 template/validate.py
           python3 skill/validate.py skill/template
+      - name: tokens.css writer check
+        run: |
+          python3 skill/css.py --selftest
+          python3 template/css.py --selftest
       - uses: actions/setup-node@v4
         with:
           node-version: 20

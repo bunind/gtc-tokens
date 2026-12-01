@@ -137,7 +137,7 @@ Global holds raw values and aliases nothing. Theme and Component never store raw
 
 - *"Change the brand color / a primitive"* → edit `global/color/color.json` [or the relevant `global/<token-type>`]. Every token that aliases it updates automatically.
 - *"Make the button bigger / retune a size"* → edit `component/button/button.json`; point the `size` / `spacing-gap` mode values at different `{global.size-unit.*}`.
-- *"Add a second brand"* → give the Global steps the theme aliases a brand mode [`global.color.brand.3` → `ocean: #0e7490`]; Theme and Component are not touched [see Modes].
+- *"Add a second brand"* → give a brand mode to every Global step the Theme aliases for that look, in every theme mode [light aliases `global.color.brand.3`, dark aliases `brand.2`: `brand.3` → `ocean: #0e7490`, `brand.2` → `ocean: #22d3ee`]; Theme and Component are not touched [see Modes]. A step left out keeps the default brand in that theme mode.
 - *"Add a dark-mode value for X"* → in the theme token, set `$extensions.mode.dark`; keep `$value` mirroring the `light` value [see Modes].
 - *"Add a danger / semantic variant"* → add a theme token aliasing `{global.color.red.3}` [e.g. `theme.button.danger.surface`] — the variant's look is complete in Theme; Component holds no color tokens to repoint.
 - *"Add a new component [e.g. card]"* → copy `component/button/` to `component/card/`, rename the `button` key to `card`, repoint the structural aliases at `{global.*}` per size mode [e.g. `component.card.radius` from `{global.radius.*}`], and add `theme/card/` if it needs its own look [e.g. `theme.card.surface`].

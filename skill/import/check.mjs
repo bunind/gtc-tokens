@@ -110,7 +110,26 @@ try {
   assert.ok(krep.screenColors.some(c => c.element === 'login-page' && c.class === 'bg-sky-500'), 'screen colour not listed for a Theme role')
   assert.ok(krep.bindings.some(b => b.element === 'login-page' && b.screen && /^\{global\.radius\./.test(b.token)), 'screen radius does not read a Global step')
 
-  console.log(`check OK — ${Object.keys(tokens).length} fixture tokens, all nine assertions hold`)
+  // 10 — classes picked from a plain object map (`sizes[size]`, `variants[variant]`) come through
+  // like cva variants: size modes from the size map, one role per variant even when two variants
+  // share a class; transparent is no colour token; a lookup it cannot read is reported, not dropped
+  const maps = importRepo({ 'app/globals.css': '@import "tailwindcss";\n',
+    'ui/pill.tsx': "import { other } from './other'\n" +
+      "const sizes = { sm: 'h-8', md: 'h-10', lg: 'h-12' }\n" +
+      "const variants = { primary: 'bg-indigo-600 text-white', danger: 'bg-red-600 text-white', ghost: 'bg-transparent' }\n" +
+      "export function Pill({ size = 'md', variant = 'primary', ...props }) { return <span className={`${sizes[size]} ${variants[variant]} ${other[size]}`} {...props} /> }\n" })
+  const mt = {}, mtree = {}
+  const walk3 = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk3(p); else if (e.name.endsWith('.json') && !e.name.startsWith('_')) merge(mtree, JSON.parse(fs.readFileSync(p, 'utf8'))) } }
+  walk3(maps.out)
+  const flat3 = (node, pre) => { if (node && typeof node === 'object') { if ('$value' in node) { mt[pre] = node; return } for (const [kk, v] of Object.entries(node)) if (!kk.startsWith('$')) flat3(v, pre ? pre + '.' + kk : kk) } }
+  flat3(mtree, '')
+  assert.deepStrictEqual(Object.keys(mt['component.pill.size']?.$extensions?.mode ?? {}).sort(), ['large', 'medium', 'small'], 'size map did not give component.pill.size three modes')
+  assert.ok(mt['theme.pill.primary.text'] && mt['theme.pill.danger.text'], 'a class shared by two variants gave only one role')
+  assert.ok(!Object.keys(mt).some(n => n.includes('.raw.')), 'transparent was minted as a colour token')
+  const mrep = JSON.parse(fs.readFileSync(path.join(maps.out, '_import-report.json'), 'utf8'))
+  assert.ok(mrep.unreachable.some(u => u.expr.includes('other[size]')), 'a map from another file was dropped without a report')
+
+  console.log(`check OK — ${Object.keys(tokens).length} fixture tokens, all ten assertions hold`)
 } finally {
   for (const t of tmps) fs.rmSync(t, { recursive: true, force: true })
 }
