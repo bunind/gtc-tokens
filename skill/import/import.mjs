@@ -3,10 +3,7 @@
  * /gtc-tokens:import — extract a GTC token set from a Tailwind v4 (+ shadcn) repo.
  *
  * Usage: node import.mjs --repo <path> [--css <entry.css>] [--out <dir>] [--only <subdir>]
- *                        [--deps <dir>] [--json]
- *
- * --deps (alias --ts): a dir whose node_modules supplies what the repo lacks —
- * a classic-API typescript (TS 7 repos), or postcss / @tailwindcss/node.
+ *                        [--ts <dir with a classic-API typescript>] [--json]
  *
  * scanClasses (AST) collects the class inventory and attributes each class to a
  * component / cva variant / cva size. compileCss compiles Tailwind against
@@ -14,7 +11,7 @@
  * into GTC, written as a DTCG tree + loss report (<out>/_import-report.json).
  *
  * ponytail: zero new deps — typescript, postcss and @tailwindcss/node resolve
- * out of the target repo (then pnpm's hidden hoist dir, then --deps).
+ * out of the target repo; every Tailwind v4 + shadcn repo ships all three.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -29,52 +26,39 @@ function arg(name, dflt) {
 const REPO = path.resolve(arg('repo', '.'))
 const OUT = path.resolve(arg('out', path.join(REPO, 'gtc-import')))
 const ONLY = arg('only')          // e.g. --only components/ui: scope the class scan, keep docs chrome out
-const DEPS_FROM = arg('deps', arg('ts'))   // fallback dir for typescript / postcss / @tailwindcss/node
-const UI_EXTRA = (arg('ui') || '').split(',').filter(Boolean)   // extra path prefixes that hold UI components
+const TS_FROM = path.resolve(arg('ts', REPO))   // a dir whose node_modules holds a classic-API typescript
 const JSON_ONLY = process.argv.includes('--json')
 
 function die(msg) { console.error('error: ' + msg); process.exit(2) }
 if (!fs.existsSync(REPO)) die(`repo not found: ${REPO}`)
 
 // ---------- repo deps ----------
-// pnpm links only direct deps into node_modules; transitive ones (postcss, @tailwindcss/node)
-// sit in node_modules/.pnpm/node_modules — the default public-hoist dir — so try that next.
-const PNPM_HOIST = path.join(REPO, 'node_modules', '.pnpm', 'node_modules')
-const reqs = [
-  createRequire(path.join(REPO, 'package.json')),
-  fs.existsSync(PNPM_HOIST) && createRequire(path.join(PNPM_HOIST, 'x.js')),
-  DEPS_FROM && createRequire(path.join(path.resolve(DEPS_FROM), 'package.json')),
-].filter(Boolean)
-function dep(name, ok = () => true) {
-  for (const r of reqs) { try { const m = r(name); if (ok(m)) return m } catch {} }
-  return null
-}
-const DEPS_HINT = `\n\n       Install it in the repo, or in any directory and point the import at it:\n\n`
-  + `         mkdir -p /tmp/gtc-deps && cd /tmp/gtc-deps && npm init -y && npm i typescript@6 postcss @tailwindcss/node\n`
-  + `         node import.mjs --repo ${REPO} --deps /tmp/gtc-deps`
+let req
+try { req = createRequire(path.join(REPO, 'package.json')) } catch { die(`no package.json in ${REPO}`) }
+function dep(name) { try { return req(name) } catch { return null } }
 const postcss = dep('postcss')
 const twNode = dep('@tailwindcss/node')
-if (!postcss) die('no `postcss` resolvable from the target repo' + (DEPS_FROM ? ` or ${DEPS_FROM}` : '') + DEPS_HINT)
+if (!postcss) die('target repo has no `postcss` installed — run npm install there first')
 
 // scanClasses needs the classic compiler API (createSourceFile + forEachChild + the is* guards).
 // TypeScript 7 is the native port: its npm package exports only `version`, and the AST moved to
 // `typescript/unstable/*`, where parsing goes through a project/snapshot handle API instead.
-// ponytail: take the first classic TypeScript on the resolve path and say so when there is none,
-// rather than porting the scan onto an `unstable` surface. Port it when TS 7 is the only line left.
-const ts = dep('typescript', t => typeof t.createSourceFile === 'function')
-if (!ts) {
-  const any = dep('typescript')
-  die(any
-    ? `\`typescript\` ${any.version ?? '7+'} no longer exposes the classic compiler API the class scan needs`
-      + ` — a classic-API TypeScript (6) is needed, leaving the target repo untouched.` + DEPS_HINT
-    : 'no `typescript` resolvable from the target repo' + (DEPS_FROM ? ` or ${DEPS_FROM}` : '') + DEPS_HINT)
-}
+// ponytail: resolve a classic TypeScript from --ts and say so when there is none, rather than
+// porting the scan onto an `unstable` surface. Port it when TS 7 is the only line left.
+const tsReq = TS_FROM === REPO ? req : createRequire(path.join(TS_FROM, 'package.json'))
+let ts = null
+try { ts = tsReq('typescript') } catch {}
+if (!ts) die(`no \`typescript\` resolvable from ${TS_FROM} — run npm install there first`)
+if (typeof ts.createSourceFile !== 'function')
+  die(`\`typescript\` at ${TS_FROM} is version ${ts.version ?? '7+'}, which no longer exposes the\n`
+    + `       classic compiler API the class scan needs. Install a classic-API TypeScript in any\n`
+    + `       directory and point the scan at it, leaving the target repo untouched:\n\n`
+    + `         mkdir -p /tmp/gtc-ts && cd /tmp/gtc-ts && npm init -y && npm i typescript@6\n`
+    + `         node import.mjs --repo ${REPO} --ts /tmp/gtc-ts`)
 
 // ---------- css entry + v4 gate ----------
 const CSS_CANDIDATES = ['app/globals.css', 'src/app/globals.css', 'styles/globals.css',
-  'src/styles/globals.css', 'app/index.css', 'src/index.css', 'src/styles/index.css', 'src/app.css']
-// before findCss: its walkFiles fallback reads this, and a const is unreadable until its line runs
-const IGNORE_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'public', 'vendor'])
+  'src/styles/globals.css', 'app/index.css', 'src/index.css', 'src/app.css']
 function findCss() {
   const given = arg('css')
   if (given) {
@@ -96,8 +80,11 @@ if (/@tailwind\s+(base|components|utilities)/.test(entryCss))
   die('Tailwind v3 setup detected (`@tailwind base`). :import is v4-only — upgrade the repo to v4 first.')
 if (!/@import\s+["']tailwindcss/.test(entryCss))
   die(`${path.relative(REPO, ENTRY)} does not \`@import "tailwindcss"\` — not a Tailwind v4 entry. Pass --css <path>.`)
+const SHADCN = /--(background|primary)\s*:/.test(entryCss) ||
+  /@theme[^{]*\{[^}]*--color-(background|primary)\s*:/s.test(entryCss)
 
 // ---------- shared helpers ----------
+const IGNORE_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'public', 'vendor'])
 function* walkFiles(dir, exts) {
   let entries
   try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
@@ -108,37 +95,7 @@ function* walkFiles(dir, exts) {
     else if (exts.includes(path.extname(e.name))) yield p
   }
 }
-const kebab = s => s.replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()   // InputOTPSlot → input-otp-slot
-
-// Element model (buninux.com/design-tokens, taxonomy principle 3): a token is named by design
-// role, never by screen or feature. A file is a UI component when the first folder that says
-// what it is says `components` or `ui`; under features / routes / pages / app it is a screen.
-// A screen gets no Element: its structure reads Global, its look reads Theme roles.
-// A part of a component is a level under it: CardTitle in card.tsx is component.card.title.
-const KIND_DIRS = ['components', 'ui', 'features', 'routes', 'pages', 'app', 'screens', 'views']
-const isUi = rel => {
-  if (UI_EXTRA.some(u => rel.startsWith(u))) return true
-  const seg = rel.split(path.sep).slice(0, -1).find(x => KIND_DIRS.includes(x))
-  return seg === 'components' || seg === 'ui'
-}
-const ELEM = new Map()    // element -> { screen: bool }
-const KNOWN = new Set()   // component names: UI file names and the folders that group them (data-table/)
-const noteElem = (e, rel, fileElem) => {
-  if (!ELEM.has(e)) ELEM.set(e, { screen: !isUi(rel) })
-  if (isUi(rel)) {
-    KNOWN.add(fileElem)
-    const dir = path.basename(path.dirname(rel))
-    if (!KIND_DIRS.includes(dir)) KNOWN.add(kebab(dir))
-  }
-  return e
-}
-// card-title → card.title: the longest known component the name starts with owns the part
-const elemPath = e => {
-  if (KNOWN.has(e)) return e
-  const own = [...KNOWN].filter(k => e.startsWith(k + '-')).sort((a, b) => b.length - a.length)[0]
-  return own ? `${own}.${e.slice(own.length + 1)}` : e
-}
-const isScreen = e => !!ELEM.get(e)?.screen
+const kebab = s => s.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
 function fmtNum(n) {
   const r = Math.round(n * 1000) / 1000
   return String(r)
@@ -233,7 +190,6 @@ function scanClasses() {
   const unreachable = []      // {file, line, expr, element}
   const compounds = []        // {file, line, element}
   const unknownSizes = []     // {key, element, file, line}
-  const cvas = new Map()
 
   const srcRoot = ONLY ? path.join(REPO, ONLY) : REPO
   if (ONLY && !fs.existsSync(srcRoot)) die(`--only path not found: ${srcRoot}`)
@@ -282,7 +238,7 @@ function scanClasses() {
 
     function collectFrom(node, attr) {
       if (!node) return
-      if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return add(node.text, { ...attr, pos: node.getStart(sf), end: node.end })
+      if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return add(node.text, attr)
       if (ts.isTemplateExpression(node)) {
         add(node.head.text, attr)
         for (const s of node.templateSpans) { add(s.literal.text, attr); collectFrom(s.expression, attr) }
@@ -323,14 +279,8 @@ function scanClasses() {
       collectFrom(call.arguments[0], attr)   // base classes
       const cfg = call.arguments[1]
       if (!cfg || !ts.isObjectLiteralExpression(cfg)) return
-      const cv = { element: attr.element, sizes: {}, dflt: undefined }
-      if (ts.isVariableDeclaration(call.parent) && ts.isIdentifier(call.parent.name)) cvas.set(call.parent.name.text, cv)
       for (const p of cfg.properties) {
         const key = propName(p)
-        if (key === 'defaultVariants' && p.initializer && ts.isObjectLiteralExpression(p.initializer)) {
-          const d = p.initializer.properties.find(q => propName(q) === 'size')
-          if (d && d.initializer && ts.isStringLiteral(d.initializer)) cv.dflt = d.initializer.text
-        }
         if (key === 'variants' && p.initializer && ts.isObjectLiteralExpression(p.initializer)) {
           for (const axisP of p.initializer.properties) {
             const axis = propName(axisP)
@@ -340,13 +290,9 @@ function scanClasses() {
               const a = { ...attr, line: line(valP) }
               if (axis === 'size') {
                 a.size = SIZE_KEYS[k] ?? null
-                if (a.size) cv.sizes[k] = a.size
                 a.rawSize = k
-                // icon / icon-sm / icon-lg: a square at the component's size, not a size of its own
-                const ic = /^icon(?:-(.+))?$/.exec(k)
-                if (ic) { a.square = ic[1] ? SIZE_KEYS[ic[1]] : 'medium'; if (a.square && ic[1]) cv.sizes[k] = a.square }
                 // `icon` is shadcn's square-button variant, not a size-scale mode — known, not unknown
-                if (!a.size && !a.square) unknownSizes.push({ key: k, element: attr.element, file: rel, line: line(valP) })
+                if (!a.size && k !== 'icon') unknownSizes.push({ key: k, element: attr.element, file: rel, line: line(valP) })
               } else if (axis === 'variant' || axis === 'intent' || axis === 'color') {
                 a.classifier = VARIANT_KEYS[k] ?? k
               } else { a.extraAxis = `${axis}=${k}` }
@@ -370,7 +316,7 @@ function scanClasses() {
       if (ts.isJsxAttribute(node)) {
         const an = node.name.getText(sf)
         if (an === 'className' || an === 'class') {
-          const attr = { element: noteElem(enclosingElement(node), rel, fileElem), file: rel, line: line(node) }
+          const attr = { element: enclosingElement(node), file: rel, line: line(node) }
           const init = node.initializer
           if (init) collectFrom(ts.isJsxExpression(init) ? init.expression : init, attr)
         }
@@ -378,13 +324,13 @@ function scanClasses() {
       if (ts.isVariableDeclaration(node) && node.initializer && ts.isCallExpression(node.initializer) &&
         CVA_FNS.has((() => { const e = node.initializer.expression; return ts.isIdentifier(e) ? e.text : null })())) {
         if (ts.isIdentifier(node.name)) cvaVars.add(node.name.text)
-        collectCva(node.initializer, { element: noteElem(enclosingElement(node), rel, fileElem), file: rel, line: line(node) })
+        collectCva(node.initializer, { element: enclosingElement(node), file: rel, line: line(node) })
       }
       ts.forEachChild(node, visit)
     }
     visit(sf)
   }
-  return { classes, unreachable, compounds, unknownSizes, cvas }
+  return { classes, unreachable, compounds, unknownSizes }
 }
 
 // =========================================================================
@@ -409,7 +355,6 @@ async function compileCss(candidates) {
   }
   // ponytail: fallback when @tailwindcss/node is absent — proxy entry next to the
   // real one so relative @imports resolve, then npx the v4 CLI.
-  console.error('warning: no `@tailwindcss/node` resolvable — falling back to `npx @tailwindcss/cli@4` (network); pass --deps to avoid')
   const dir = path.dirname(ENTRY)
   const proxy = path.join(dir, '.gtc-import-entry.css')
   const content = path.join(dir, '.gtc-import-candidates.txt')
@@ -533,8 +478,6 @@ const JOINED = ['size-unit', 'font-family', 'font-size', 'line-height', 'font-we
   'input-group', 'item-group', 'chart-tooltip', 'aspect-ratio', 'alpha-base', 'alpha-red',
 ].sort((a, b) => b.length - a.length)
 const SIZE_MODES = new Set(['2xsmall', 'xsmall', 'small', 'medium', 'large', 'xlarge', '2xlarge'])
-// a value per breakpoint is a layout specification, never a mode: these classes are left as they are
-const RESPONSIVE = /(^|:)(sm|md|lg|xl|2xl|max-[^:]+|min-[^:]+|@[^:]*|portrait|landscape|print):/
 
 function segs(name) {
   const parts = []
@@ -631,7 +574,7 @@ function makeResolver(vars) {
 // =========================================================================
 const STARTER = {
   'size-unit': new Set(['0', '1', '2', '4', '6', '8', '12', '16', '20', '24', '28', '32', '40', '44']),
-  radius: new Set(['0', '4', '8', '12', 'full']),
+  radius: new Set(['0', '4', '8', '12', '1000']),
   'font-size': new Set(['12', '14', '16', '18', '20', '24', '30']),
   border: new Set(['0', '1', '2', '4']),
 }
@@ -729,7 +672,7 @@ function build(inventory, compiled, resolver) {
     shadcn: SHADCN, repo: REPO, entry: path.relative(REPO, ENTRY), out: OUT,
     unreachable: inventory.unreachable, compoundVariants: inventory.compounds,
     unknownSizeKeys: inventory.unknownSizes, offScale: [], rawLiteral: [],
-    nearDuplicate: [], unnamedRole: [], unmappable: [], screenColors: [],
+    nearDuplicate: [], unnamedRole: [], unmappable: [],
     bindings: [], skippedSelectors: compiled.skippedSelectors,
     conflicts: [], filledModes: [], classes: inventory.classes.size, cssHits: compiled.hits.length,
   }
@@ -761,9 +704,8 @@ function build(inventory, compiled, resolver) {
   }
   const globalDim = (prop, px, source) => {
     const scale = DIM_SCALE[prop] || 'global.size-unit'
-    const pill = scale === 'global.radius' && px >= 1000   // the pill radius is `full` on the scale
-    const n = pill ? '1000' : fmtNum(px)
-    const key = pill ? 'full' : n.replace(/\./g, '-')      // 12.8px → key `12-8`: a dot would split levels
+    const n = fmtNum(px)
+    const key = n.replace(/\./g, '-')      // 12.8px → key `12-8`: a dot would split levels
     const bucket = scale.split('.').pop()
     if (STARTER[bucket] && !STARTER[bucket].has(key)) report.offScale.push({ token: `${scale}.${key}`, value: `${n}px`, from: source })
     return putGlobal(`${scale}.${key}`, 'dimension', `${n}px`, source)
@@ -829,9 +771,6 @@ function build(inventory, compiled, resolver) {
 
   // 3 — class hits → component / theme tokens + global bindings
   const darkDims = []
-  const wire = []
-  const props = new Map()
-  for (const h of compiled.hits) if (h.mode === 'light' && !h.state) props.set(h.cls, (props.get(h.cls) || new Set()).add(h.prop))
   for (const hit of compiled.hits) {
     const attrs = inventory.classes.get(hit.cls) || []
     const sample = attrs[0] || { element: null }
@@ -879,14 +818,9 @@ function build(inventory, compiled, resolver) {
         report.bindings.push({ element: el, classifier: sample.classifier || null, property: hit.prop, token: alias, state: hit.state, from: src })
       } else if (!SHADCN || !bridgeCovers(r, compiled)) {
         // raw-Tailwind color — needs a design role (§5 step 6: propose, never guess)
-        if (isScreen(el)) {   // a screen has no Element: the colour needs a Theme role, proposed and confirmed
-          if (hit.mode === 'light') report.screenColors.push({ class: hit.cls, property: hit.prop, value: alias, from: src })
-          continue
-        }
-        const [comp, ...part] = elemPath(el).split('.')
-        const parts = ['theme', comp]
+        const parts = ['theme', el]
         if (sample.classifier) parts.push(sample.classifier)
-        parts.push(...part, colorId)
+        parts.push(colorId)
         if (hit.state) parts.push(hit.state)
         const p = parts.join('.')
         put(p, 'color', hit.mode, alias, src)
@@ -894,11 +828,10 @@ function build(inventory, compiled, resolver) {
       } else {
         report.bindings.push({ element: el, classifier: sample.classifier || null, property: hit.prop, token: bridgeTokenFor(r), state: hit.state, from: src })
       }
-      if (alphaPct != null && !isScreen(el)) {
-        const [comp, ...part] = elemPath(el).split('.')
-        const parts = ['theme', comp]
+      if (alphaPct != null) {
+        const parts = ['theme', el]
         if (sample.classifier) parts.push(sample.classifier)
-        parts.push(...part, 'alpha', hit.state || colorId)
+        parts.push('alpha', hit.state || colorId)
         put(parts.join('.'), 'number', hit.mode, `{${globalOpacity(alphaPct, src)}}`, src)
       }
       continue
@@ -924,25 +857,12 @@ function build(inventory, compiled, resolver) {
         report.bindings.push({ element: el, property: hit.prop, token: a, from: src })
         continue
       }
-      for (const at of attrs.length ? attrs : [sample]) {
-        const e = at.element || 'shared', from = `${hit.cls}${at.file ? `, ${at.file}:${at.line}` : ''}`
-        const wirable = at.pos != null && !hit.state && !RESPONSIVE.test(hit.cls) && !/infinity/.test(String(r.value ?? hit.value))
-        const w = { file: at.file, pos: at.pos, end: at.end, cls: hit.cls, prop: hit.prop, value: a, element: e }
-        if (isScreen(e)) {   // screen markup reads Global for structure; no component token
-          if (wirable) wire.push({ ...w, token: a.slice(1, -1), mode: 'medium', global: true })
-          continue
-        }
-        if (at.square && /^(width|height)$/.test(hit.prop)) {   // icon button: both sides read the size token
-          if (wirable) wire.push({ ...w, token: `component.${elemPath(e)}.size`, mode: at.square })
-          continue
-        }
-        if (at.rawSize && !at.size) {   // off-scale size key — bind, don't pollute medium
-          report.bindings.push({ element: e, property: hit.prop, token: a, sizeKey: at.rawSize, from })
-          continue
-        }
-        const mode = at.size || 'medium', token = put(`component.${elemPath(e)}.${dimId}`, 'dimension', mode, a, from)
-        if (wirable) wire.push({ ...w, token, mode })
+      if (sample.rawSize && !sample.size) {   // off-scale size key (icon …) — bind, don't pollute medium
+        report.bindings.push({ element: el, property: hit.prop, token: a, sizeKey: sample.rawSize, from: src })
+        continue
       }
+      const sizeMode = sample.size || 'medium'
+      put(`component.${el}.${dimId}`, 'dimension', sizeMode, a, src)
       continue
     }
 
@@ -1008,23 +928,6 @@ function build(inventory, compiled, resolver) {
     }
   }
 
-  const moved = Object.fromEntries(report.renamedDefault.map(r => [r.from, r.to]))
-  // A class that sets one property is rewritten to read its token. Three families set a
-  // companion too and are rewritten whole: size-N (width + height, one class per token),
-  // text-sm (font-size, the line-height ratio is kept as a modifier), border (width, the
-  // style comes with the utility). Any other multi-property class (sr-only, container) stays.
-  const lhOf = c => (compiled.vars.light.get(`${c}--line-height`) || '').replace(/\s+/g, '')
-  const base = c => c.slice(c.lastIndexOf(':') + 1)   // the utility after its variant prefix
-  const pr = c => props.get(c) || new Set()
-  const need = c => [...pr(c)].filter(p => !/-style$|^line-height$/.test(p))
-  const family = c => /^size-/.test(base(c)) || /^border(-[xytrbl])?(-\d+)?$/.test(base(c)) || (/^text-/.test(base(c)) && lhOf(base(c)))
-  const all = wire.map(w => ({ ...w, token: moved[w.token] || w.token, lh: pr(w.cls).has('line-height') ? lhOf(base(w.cls)) : '' }))
-    .filter(w => w.global ? tokens.has(w.token) : tokens.get(w.token)?.modes.get(w.mode) === w.value)
-  const key = w => `${w.file}:${w.pos}:${w.cls}`
-  const got = new Map()
-  for (const w of all) got.set(key(w), (got.get(key(w)) || new Set()).add(w.prop))
-  report.wire = all.filter(w => pr(w.cls).size === 1 || (family(w.cls) && need(w.cls).every(p => got.get(key(w)).has(p))))
-
   // near-duplicate colors (§6.4 — the drift finding)
   const colors = [...tokens].filter(([p, t]) => p.startsWith('global.color.') && !p.includes('.opacity.') && typeof t.modes.get('light') === 'string' && t.modes.get('light').startsWith('#'))
   for (let i = 0; i < colors.length; i++) {
@@ -1052,64 +955,6 @@ function build(inventory, compiled, resolver) {
     })
   }
   return { tokens, report }
-}
-function wireFiles(tokens, report, cvas) {
-  const sized = t => [...(tokens.get(t)?.modes.keys() || [])].some(m => m !== 'medium' && m !== 'light')
-  const edits = new Map(), bad = new Set()
-  const at = f => edits.get(f) || edits.set(f, []).get(f)
-  const srcRoot = ONLY ? path.join(REPO, ONLY) : REPO
-  for (const file of walkFiles(srcRoot, ['.tsx', '.jsx', '.ts', '.js', '.mjs'])) {
-    const text = fs.readFileSync(file, 'utf8')
-    if (![...cvas.keys()].some(n => text.includes(n + '('))) continue
-    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-    const rel = path.relative(REPO, file)
-    const visit = node => {
-      const cv = ts.isCallExpression(node) && ts.isIdentifier(node.expression) && cvas.get(node.expression.text)
-      if (cv && Object.keys(cv.sizes).length) {
-        const arg = node.arguments[0]
-        const sp = arg && ts.isObjectLiteralExpression(arg) && arg.properties.find(p => p.name && p.name.getText(sf) === 'size')
-        let jsx = node.parent
-        while (jsx && !ts.isJsxAttribute(jsx)) jsx = jsx.parent
-        const el = jsx && jsx.parent.parent
-        if (sp && (!el || el.attributes.properties.some(a => ts.isJsxAttribute(a) && /^data-(size|component)$/.test(a.name.getText(sf))))) bad.add(cv.element)
-        else if (sp) {
-          const expr = ts.isShorthandPropertyAssignment(sp) ? sp.name.text : sp.initializer.getText(sf)
-          const lit = !ts.isShorthandPropertyAssignment(sp) && ts.isStringLiteral(sp.initializer) && sp.initializer.text
-          const value = lit !== false ? (cv.sizes[lit] && `'${cv.sizes[lit]}'`)
-            : `{new Map(${JSON.stringify(Object.entries(cv.sizes)).replaceAll('"', "'")}).get(${expr} ?? '${cv.dflt ?? ''}')}`
-          if (value) at(rel).push({ pos: el.tagName.end, end: el.tagName.end, to: ` data-component='${elemPath(cv.element).split('.')[0]}' data-size=${value}` })
-        }
-      }
-      ts.forEachChild(node, visit)
-    }
-    visit(sf)
-  }
-  const done = []
-  for (const w of report.wire) {
-    const cut = w.cls.lastIndexOf(':') + 1, pre = w.cls.slice(0, cut), bare = w.cls.slice(cut)
-    const m = (/^border(-[xytrbl])?$/.test(bare) && [bare, bare]) || /^(-?[a-z]+(?:-[a-z]+)*)-([^-]+)$/.exec(bare)
-    if (!m || m[1].startsWith('-') || (sized(w.token) && bad.has(w.element))) continue
-    const hint = /^(text|border(-[xytrblse])?|outline|ring|decoration|stroke)$/.test(m[1]) ? 'length:' : ''
-    const util = m[1] === 'size' && !w.global ? (w.prop === 'width' ? 'w' : 'h') : m[1]
-    const to = `${pre}${util}-(${hint}--${w.token.replaceAll('.', '-')})${w.lh ? `/[${w.lh}]` : ''}`
-    at(w.file).push({ pos: w.pos, end: w.end, cls: w.cls, to })
-    done.push({ file: w.file, class: w.cls, to, token: w.token })
-  }
-  for (const [rel, es] of edits) {
-    let text = fs.readFileSync(path.join(REPO, rel), 'utf8')
-    const lits = new Map()
-    for (const e of es) if (e.cls) { const l = lits.get(e.pos) || lits.set(e.pos, { end: e.end, map: {} }).get(e.pos); if (!(l.map[e.cls] || '').split(' ').includes(e.to)) l.map[e.cls] = l.map[e.cls] ? `${l.map[e.cls]} ${e.to}` : e.to }
-    const ops = [...es.filter(e => !e.cls), ...[...lits].map(([pos, { end, map }]) => {
-      const raw = text.slice(pos, end)
-      return { pos, end, to: raw[0] + raw.slice(1, -1).split(/(\s+)/).map(c => map[c] || c).join('') + raw.at(-1) }
-    })].sort((a, b) => b.pos - a.pos)
-    for (const o of ops) text = text.slice(0, o.pos) + o.to + text.slice(o.end)
-    fs.mkdirSync(path.dirname(path.join(OUT, '_wired', rel)), { recursive: true })
-    fs.writeFileSync(path.join(OUT, '_wired', rel), text)
-  }
-  report.wire = done
-  report.wireSkipped = [...bad]
-  return edits.size
 }
 function bridgeCovers(r, compiled) {
   const n = r.varName || (r.colorMix && r.colorMix.inner.varName)
@@ -1195,6 +1040,7 @@ function emit(tokens, report) {
     }
     node[leaf] = entry
   }
+  fs.rmSync(OUT, { recursive: true, force: true })
   for (const [rel, obj] of files) {
     const f = path.join(OUT, rel)
     fs.mkdirSync(path.dirname(f), { recursive: true })
@@ -1212,42 +1058,17 @@ const candidates = [...inventory.classes.keys()]
 if (!candidates.length) die('class scan found zero classes — is this the right repo?')
 const css = await compileCss(candidates)
 const compiled = walkCss(css, new Set(candidates))
-// shadcn = its role vars exist. Read from the compiled CSS, not the entry file, so vars kept in
-// an @imported file (shadcn-admin's theme.css) count; build() reads this below.
-const SHADCN = ['background', 'primary', 'color-background', 'color-primary'].some(v => compiled.vars.light.has(v))
 const resolver = makeResolver(compiled.vars)
 const { tokens, report } = build(inventory, compiled, resolver)
-fs.rmSync(OUT, { recursive: true, force: true })
-const nWired = wireFiles(tokens, report, inventory.cvas)
-// A component token that no class reads is not emitted: `set` on it would move nothing.
-// Tokens that came from the repo's own GTC-named CSS variables are read by that CSS and stay.
-{
-  const read = new Set(report.wire.map(w => w.token))
-  report.unread = []
-  for (const [p, t] of tokens) {
-    if (!p.startsWith('component.') || read.has(p) || [...t.sources].some(x => x.startsWith('css var'))) continue
-    tokens.delete(p); report.unread.push(p)
-  }
-  // which files were read as UI components and which as screens: confirm, or rerun with --ui <path,...>
-  report.screens = [...ELEM].filter(([, v]) => v.screen).map(([e]) => e).sort()
-  report.components = [...new Set([...ELEM].filter(([, v]) => !v.screen).map(([e]) => elemPath(e).split('.')[0]))].sort()
-  // classes still on Tailwind's own scale (a value per breakpoint, a second value in one part)
-  report.offToken = report.conflicts.filter(c => c.token.startsWith('component.')).length
-}
 const nFiles = emit(tokens, report)
-// shadcn: the app keeps reading its cssVars; _bridge.css points them at the GTC tokens (tokens-sync css var names).
-if (SHADCN) fs.writeFileSync(path.join(OUT, '_bridge.css'), `:root, .dark {\n${Object.entries(SHADCN_BRIDGE).filter(([, t]) => tokens.has(t))
-  .map(([v, t]) => `  --${v}: var(--${t.replaceAll('.', '-')});`).join('\n')}\n}\n`)
 
 const counts = {
   tokens: tokens.size, files: nFiles, classes: inventory.classes.size, cssHits: compiled.hits.length,
   unreachable: report.unreachable.length, offScale: report.offScale.length,
   rawLiteral: report.rawLiteral.length, nearDuplicate: report.nearDuplicate.length,
   unnamedRole: report.unnamedRole.length, unmappable: report.unmappable.length,
-  screenColors: report.screenColors.length, screens: report.screens.length, components: report.components.length, unread: report.unread.length,
   bindings: report.bindings.length, conflicts: report.conflicts.length,
   compoundVariants: report.compoundVariants.length, shadcn: SHADCN,
-  wiredFiles: nWired, wiredClasses: report.wire.length,
 }
 if (JSON_ONLY) console.log(JSON.stringify(counts))
 else {
@@ -1257,5 +1078,4 @@ else {
   for (const k of ['unreachable', 'offScale', 'rawLiteral', 'nearDuplicate', 'unnamedRole', 'unmappable'])
     console.log(`  ${k}: ${counts[k]}`)
   console.log(`  bindings: ${counts.bindings}, conflicts: ${counts.conflicts}, compoundVariants: ${counts.compoundVariants}`)
-  console.log(`wired: ${nWired} files, ${report.wire.length} classes under ${path.join(OUT, '_wired')}`)
 }

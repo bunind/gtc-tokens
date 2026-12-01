@@ -96,24 +96,16 @@ Modes live under `$extensions.mode`. `$value` carries the default [light / mediu
 }
 ```
 
-**Brands.** A brand is a mode of **Global** tokens — never of Theme or Component. A Global token holds one raw value per brand under `$extensions.mode`, keyed by the brand's name [any lowercase name]; `$value` is the default brand:
-
-```json
-"3": { "$type": "color", "$value": "#6366f1", "$extensions": { "mode": { "ocean": "#0e7490" } } }
-```
-
-Theme tokens keep aliasing the same Global steps per theme mode, so light, dark and every size come out right for every brand with no new theme lines: brand, theme and size stay three independent switches and never multiply. A brand that needs a different dark look gets different values on the Global steps the dark mode aliases — never a combined mode [`ocean-dark`] and never a brand mode on a Theme token. A brand overrides only the steps it changes; the rest fall back to the default brand. In CSS a brand is one block of Global overrides [`[data-brand="ocean"] { --global-color-brand-3: #0e7490; }`], set on the root element: Theme variables are computed where they are declared, so a brand set on an inner element does not reach them.
-
 ## Alias direction
 
 - **Global** aliases nothing — the source of truth for raw values.
-- **Theme** and **Component** reference Global. A Component token may route through Theme when its value changes with a visual mode — see below. Theme never references Component.
+- **Theme** and **Component** reference Global, and may reference each other in edge cases — see below.
 - The one rule that never bends: a token can never resolve back to itself, directly or through a chain — **no cycles**.
 - A value resolves straight into a Component, or passes through a Theme first — only as far as it needs to go.
 
 The default flow: Component aliases Global for structural values; a component's look lives in Theme [`theme.button.*`], never as Component color tokens. The edge case: a structural value that must switch on a theme mode routes through Theme first. Say text should be bolder in light mode and thinner in dark: `component.button.font-weight → theme.button.font-weight`, with modes `light → {global.typography.font-weight.bold}`, `dark → {global.typography.font-weight.regular}`. The group is decided by *what the value varies by* [theme mode → Theme], not by token type.
 
-`validate.py` enforces this: every `{alias}` resolves, no `global.*` token holds an alias, no `theme.*` / `component.*` token stores a raw value, and no reference cycle exists. It also enforces the model rules it can see mechanically — no color tokens under `component.*`, factual numeric scale keys [`size-unit.12` = `"12px"`, `opacity.8` = `0.08`; effects keys are elevation roles and exempt], no theme and size modes mixed in one token, no theme or size mode on a Global token [a Global mode is a brand], and `$value` mirroring the default mode [`light` / `medium`] — and warns when a mode-carrying token's own path contains one of its mode names. Run `python3 validate.py`.
+`validate.py` enforces this: every `{alias}` resolves, no `global.*` token holds an alias, no `theme.*` / `component.*` token stores a raw value, and no reference cycle exists. It also enforces the model rules it can see mechanically — no color tokens under `component.*`, factual numeric scale keys [`size-unit.12` = `"12px"`, `opacity.8` = `0.08`; effects keys are elevation roles and exempt], no theme and size modes mixed in one token, and `$value` mirroring the default mode [`light` / `medium`] — and warns when a mode-carrying token's own path contains one of its mode names. Run `python3 validate.py`.
 
 ## Working the tokens
 
@@ -127,9 +119,7 @@ varies by size, or per-component structure → component/<component>/<component>
 
 Global holds raw values and aliases nothing. Theme and Component never store raw values — Theme aliases Global for a look; Component aliases Global for structure [Theme only in the mode-dependent edge case above].
 
-**Font family:** the typeface is app-wide, so it is set once on the page from `global.typography.font-family.*` and components inherit it. A component needs no `font-family` token; add `component.<x>.font-family` only when a component genuinely diverges. Its absence is correct, never a gap.
-
-**Components and screens.** Global tokens are never applied to a component directly: a component reads its own Component tokens for structure and Theme tokens for look. A screen is a composition, not a component, and gets no tokens of its own: its structure reads a Global step [`global.radius.12` on a one-off card], its look reads a Theme role [`theme.surface.page`, `theme.text.default`]. A value per breakpoint is a layout specification and stays in the screen's code, never a mode.
+**The typography exception:** `font-family` needs no component token — a component binds text straight to `global.typography.font-family.*` [the typeface is app-wide]. Add `component.<x>.font-family` only when a component genuinely diverges; its absence is correct, never a gap.
 
 > **Figma only — variant-switcher variables.** A Figma library may hold STRING variables whose per-mode values are variant names — `badge/item/size`: `XSmall → "XSmall"`, or `list/item/badge-size` pointing a nested badge at a size per mode. They exist to switch a nested instance's variant when a mode flips — a Figma mechanism, not a design token. They stay in Figma, are **excluded from the DTCG export**, and are never audit findings [not a raw-value violation]. Pure-code token sets never contain them.
 
@@ -137,7 +127,6 @@ Global holds raw values and aliases nothing. Theme and Component never store raw
 
 - *"Change the brand color / a primitive"* → edit `global/color/color.json` [or the relevant `global/<token-type>`]. Every token that aliases it updates automatically.
 - *"Make the button bigger / retune a size"* → edit `component/button/button.json`; point the `size` / `spacing-gap` mode values at different `{global.size-unit.*}`.
-- *"Add a second brand"* → give the Global steps the theme aliases a brand mode [`global.color.brand.3` → `ocean: #0e7490`]; Theme and Component are not touched [see Modes].
 - *"Add a dark-mode value for X"* → in the theme token, set `$extensions.mode.dark`; keep `$value` mirroring the `light` value [see Modes].
 - *"Add a danger / semantic variant"* → add a theme token aliasing `{global.color.red.3}` [e.g. `theme.button.danger.surface`] — the variant's look is complete in Theme; Component holds no color tokens to repoint.
 - *"Add a new component [e.g. card]"* → copy `component/button/` to `component/card/`, rename the `button` key to `card`, repoint the structural aliases at `{global.*}` per size mode [e.g. `component.card.radius` from `{global.radius.*}`], and add `theme/card/` if it needs its own look [e.g. `theme.card.surface`].
@@ -171,7 +160,7 @@ Every name is a path of levels plus a value at the end. Each level narrows what 
    ├── button   Element     UI thing: button, input
    ├── primary  Classifier  variant: primary, danger
    ├── alpha    Identifier  distinguishing tag
-   └── hover    State       interaction: hover, active
+   └── hover    State       interaction: hover, pressed
 ```
 
 **The value is never a level.** Any level *below* Group can be the leaf that carries it — i.e. the segment that resolves to a `{global.*}` alias or a raw value. There is no separate "property" slot: in `component.button.font-size`, `font-size` is the Identifier leaf and it holds the value; in `theme.input.surface`, `surface` is the Identifier leaf; in `theme.button.primary.alpha.hover`, the `hover` State leaf holds it. Property-like words [`surface`, `text`, `border`, `font-size`, `spacing-gap`, `page`, `container`] are Identifiers that distinguish *which* aspect of the token, and whichever is last carries the value. Separators follow one rule: **a dot separates levels, a hyphen joins words inside one level** [`size-unit`,`font-size`, `spacing-gap` are single levels; `surface.page`,`base.1`, `font-size.16` are level boundaries — never `surface-page` or `base-1`].
@@ -182,7 +171,7 @@ Every name is a path of levels plus a value at the end. Each level narrows what 
 | Element    | UI element [button, input, surface, icon];     | `button`            |
 | Classifier | Alternative variant or category of token       | `primary`, `danger` |
 | Identifier | Distinguishing tag or property                 | `light`             |
-| State      | Interaction state                              | `hover`, `active`   |
+| State      | Interaction state                              | `hover`, `pressed`  |
 
 **Classifier** defines alternative token variants or categories [e.g. `secondary`, `tertiary`]. Use it only after the Group or Element level. Include it where the value is variant-specific — appearance/semantic tokens that pick a variant's look [`surface`, `text`] — and leave variant-agnostic structural tokens bare [`spacing-gap`, `radius`, `size`], since geometry is the same across variants. A single-variant component may omit the Classifier entirely:
 
@@ -197,7 +186,7 @@ The taxonomy rests on three rules:
 
 1. **Why before where.** A name reflects *why* a token exists before *where* it's used, encoding the full path down to its value.
 2. **A clear order, with no missing group.** Levels keep their order and every name starts with a Group: `Group → Element/Classifier/Identifier/State → value`, or the short `Group → value`. Never lead with a value or drop the Group. The Group may be carried by the container instead of the path: in Figma the *collection name* is the Group and variable paths start at Element [`avatar/size` in a `component` collection = `component.avatar.size`] — that satisfies this rule.
-3. **Design role, not screen.** Name tokens and modes by design role, never by screen, feature, or layout — keep the abstraction high. `color` · `button` · `badge` · `dark` ✓ — `card-badge` · `sidebar-text` · `login-spacing` · `dashboard` ✗. A part of a component is a level under it, not a compound Element: `component.card.title.font-size`, `component.table.head.font-size` ✓ — `component.card-title.font-size` ✗.
+3. **Design role, not screen.** Name tokens and modes by design role, never by screen, feature, or layout — keep the abstraction high. `color` · `button` · `badge` · `dark` ✓ — `card-badge` · `sidebar-text` · `login-spacing` · `dashboard` ✗
 
 ## Token types
 
