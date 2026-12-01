@@ -54,6 +54,18 @@ function dep(name, ok = () => true) {
 const DEPS_HINT = `\n\n       Install it in the repo, or in any directory and point the import at it:\n\n`
   + `         mkdir -p /tmp/gtc-deps && cd /tmp/gtc-deps && npm init -y && npm i typescript@6 postcss @tailwindcss/node\n`
   + `         node import.mjs --repo ${REPO} --deps /tmp/gtc-deps`
+// Tailwind's default palette by value: a colour written as a literal (shadcn's oklch roles) that
+// equals a palette step takes that step's name (global.color.slate.900), not a hex key.
+const PALETTE = new Map()
+for (const r of reqs) {
+  let css = null
+  try { css = fs.readFileSync(r.resolve('tailwindcss/theme.css'), 'utf8') } catch { continue }
+  for (const m of css.matchAll(/--color-([a-z]+)(?:-(\d+))?:\s*([^;]+);/g)) {
+    const hex = cssColorToHex(m[3].trim())
+    if (hex && !PALETTE.has(hex)) PALETTE.set(hex, `global.color.${m[1]}${m[2] ? '.' + m[2] : ''}`)
+  }
+  break
+}
 const postcss = dep('postcss')
 const twNode = dep('@tailwindcss/node')
 if (!postcss) die('no `postcss` resolvable from the target repo' + (DEPS_FROM ? ` or ${DEPS_FROM}` : '') + DEPS_HINT)
@@ -204,6 +216,7 @@ const VARIANT_KEYS = { default: 'primary', destructive: 'danger', error: 'danger
 // files import, or that forwards props to its markup ({...props}), is a UI component; the rest
 // (route files, one-off feature files) are screens. --ui / --screen <prefix,...> override.
 // Limit: import specifiers by regex, aliases tried as src/<x> and <x>; read tsconfig paths if a repo needs it
+let groupDirs = new Set()   // folders whose components are parts of one component named like the folder
 function fileKinds() {
   const SRC = ['.tsx', '.jsx', '.ts', '.js', '.mjs']
   const files = [...walkFiles(REPO, SRC)], known = new Set(files), users = new Map(), via = []
@@ -212,6 +225,16 @@ function fileKinds() {
       : /^[@~#]\//.test(spec) ? [path.join(REPO, 'src', spec.slice(2)), path.join(REPO, spec.slice(2))] : []
     for (const b of bases) for (const ext of ['', ...SRC, ...SRC.map(e => '/index' + e)]) if (known.has(b + ext)) return b + ext
   }
+  // a folder groups a component's parts when 2+ components in it carry the folder's name (data-table/*: DataTable…)
+  const prefixed = new Map()
+  for (const f of files) {
+    const dir = kebab(path.basename(path.dirname(f)))
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/\b(?:function|const|class)\s+([A-Z]\w*)/g))
+      if (kebab(m[1]).startsWith(dir + '-')) prefixed.set(f, (prefixed.get(f) ?? 0) + 1)
+  }
+  const perDir = new Map()
+  for (const [f, n] of prefixed) perDir.set(path.dirname(f), (perDir.get(path.dirname(f)) ?? 0) + n)
+  groupDirs = new Set([...perDir].filter(([, n]) => n >= 2).map(([d]) => d))
   for (const f of files)
     for (const m of fs.readFileSync(f, 'utf8').matchAll(/(?:\b(export)\b[^;'"]*?\bfrom\s*|\bfrom\s*|\bimport\s*\(\s*)['"]([^'"]+)['"]/g)) {
       const t = target(f, m[2])
@@ -248,9 +271,23 @@ function scanClasses() {
     const rel = path.relative(REPO, file)
     const fileElem = kebab(path.basename(file).replace(/\.[^.]+$/, ''))
     const kind = kindOf(file, text)
-    // a part of a component is a level under it: CardTitle in card.tsx → card.title. A screen gets no Element.
+    // a part of a component is a level under it. Its owner is the file's component (CardTitle in card.tsx →
+    // card.title), the folder that groups the parts (DataTablePagination in data-table/ → data-table.pagination),
+    // or, for a helper with a name of its own, the component its file declares (RadioGroupItem in
+    // config-drawer.tsx → config-drawer.radio-group-item). A screen gets no Element.
+    const owner = fileElem === 'index' ? kebab(path.basename(path.dirname(file))) : fileElem
+    const owners = [owner, groupDirs.has(path.dirname(file)) && kebab(path.basename(path.dirname(file)))].filter(Boolean).sort((a, b) => b.length - a.length)
+    const declared = new Set()
+    const findDecl = n => {
+      const nm = (ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) && n.name && ts.isIdentifier(n.name) ? n.name.text : null
+      if (nm && /^[A-Z]/.test(nm)) declared.add(kebab(nm))
+      ts.forEachChild(n, findDecl)
+    }
+    findDecl(sf)
     const note = e => {
-      if (kind !== 'screen' && e !== fileElem && e.startsWith(fileElem + '-')) e = `${fileElem}.${e.slice(fileElem.length + 1)}`
+      const own = owners.find(o => e !== o && e.startsWith(o + '-'))
+      if (kind !== 'screen' && own) e = `${own}.${e.slice(own.length + 1)}`
+      else if (kind !== 'screen' && declared.has(owner) && e !== owner && !owners.includes(e)) e = `${owner}.${e}`
       const k = kind === 'screen' ? 'screen' : e.includes('.') ? 'part' : 'component'
       if (!elements.has(e) || elements.get(e).kind === 'screen') elements.set(e, { kind: k, file: rel })
       return e
@@ -775,8 +812,8 @@ function build(inventory, compiled, resolver) {
   }
   const globalColor = (varName, hex, source) => {
     const named = varName && /^color-(.+)$/.exec(varName)
-    const p = named ? 'global.color.' + segs(named[1]) : 'global.color.raw.' + hex.slice(1)
-    if (!named) report.offScale.push({ token: p, value: hex, from: source })
+    const p = named ? 'global.color.' + segs(named[1]) : PALETTE.get(hex) || 'global.color.raw.' + hex.slice(1)
+    if (!named && !PALETTE.has(hex)) report.offScale.push({ token: p, value: hex, from: source })
     return putGlobal(p, 'color', hex, source)
   }
   const globalDim = (prop, px, source) => {

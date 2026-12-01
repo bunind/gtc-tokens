@@ -129,7 +129,21 @@ try {
   const mrep = JSON.parse(fs.readFileSync(path.join(maps.out, '_import-report.json'), 'utf8'))
   assert.ok(mrep.unreachable.some(u => u.expr.includes('other[size]')), 'a map from another file was dropped without a report')
 
-  console.log(`check OK — ${Object.keys(tokens).length} fixture tokens, all ten assertions hold`)
+  // 11 — a literal colour that equals a Tailwind palette step takes the step's name, not a hex key
+  assert.ok(Object.keys(tokens).some(n => n.startsWith('global.color.zinc.')), 'shadcn oklch roles were not named by palette step')
+  assert.ok(!tokens['global.color.raw.ffffff'], 'white was minted as a raw hex beside global.color.white')
+
+  // 12 — part owners: a folder that groups a component's parts (data-table/*) owns them, and a helper
+  // declared inside another component's file is that component's part
+  const own = importRepo({ 'app/globals.css': '@import "tailwindcss";\n',
+    'ui/data-table/pagination.tsx': "export function DataTablePagination(props) { return <div className='rounded-md' {...props} /> }\n",
+    'ui/data-table/toolbar.tsx': "export function DataTableToolbar(props) { return <div className='rounded-lg' {...props} /> }\n",
+    'ui/drawer.tsx': "function Row(props) { return <div className='rounded-sm' {...props} /> }\nexport function Drawer(props) { return <div className='rounded-xl' {...props}><Row /></div> }\n" })
+  const orep = JSON.parse(fs.readFileSync(path.join(own.out, '_import-report.json'), 'utf8'))
+  const names = orep.elements.map(e => e.element).sort()
+  assert.deepStrictEqual(names, ['button', 'data-table.pagination', 'data-table.toolbar', 'drawer', 'drawer.row'], `part owners: ${names}`)
+
+  console.log(`check OK — ${Object.keys(tokens).length} fixture tokens, all twelve assertions hold`)
 } finally {
   for (const t of tmps) fs.rmSync(t, { recursive: true, force: true })
 }
