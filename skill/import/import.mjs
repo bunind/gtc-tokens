@@ -30,6 +30,9 @@ const REPO = path.resolve(arg('repo', '.'))
 const OUT = path.resolve(arg('out', path.join(REPO, 'gtc-import')))
 const ONLY = arg('only')          // e.g. --only components/ui: scope the class scan, keep docs chrome out
 const DEPS_FROM = arg('deps', arg('ts'))   // fallback dir for typescript / postcss / @tailwindcss/node
+const list = name => (arg(name) || '').split(',').filter(Boolean)
+const UI_EXTRA = list('ui')            // path prefixes always read as UI components
+const SCREEN_EXTRA = list('screen')    // path prefixes always read as screens
 const JSON_ONLY = process.argv.includes('--json')
 
 function die(msg) { console.error('error: ' + msg); process.exit(2) }
@@ -107,7 +110,7 @@ function* walkFiles(dir, exts) {
     else if (exts.includes(path.extname(e.name))) yield p
   }
 }
-const kebab = s => s.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
+const kebab = s => s.replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()   // InputOTPSlot → input-otp-slot
 function fmtNum(n) {
   const r = Math.round(n * 1000) / 1000
   return String(r)
@@ -197,7 +200,39 @@ const SIZE_KEYS = {
 }
 const VARIANT_KEYS = { default: 'primary', destructive: 'danger', error: 'danger' }
 
+// Component or screen is read from how a file is used, never from its folder: a file that 2+ other
+// files import, or that forwards props to its markup ({...props}), is a UI component; the rest
+// (route files, one-off feature files) are screens. --ui / --screen <prefix,...> override.
+// ponytail: import specifiers by regex, aliases tried as src/<x> and <x>; read tsconfig paths if a repo needs it
+function fileKinds() {
+  const SRC = ['.tsx', '.jsx', '.ts', '.js', '.mjs']
+  const files = [...walkFiles(REPO, SRC)], known = new Set(files), users = new Map(), via = []
+  const target = (from, spec) => {
+    const bases = spec.startsWith('.') ? [path.resolve(path.dirname(from), spec)]
+      : /^[@~#]\//.test(spec) ? [path.join(REPO, 'src', spec.slice(2)), path.join(REPO, spec.slice(2))] : []
+    for (const b of bases) for (const ext of ['', ...SRC, ...SRC.map(e => '/index' + e)]) if (known.has(b + ext)) return b + ext
+  }
+  for (const f of files)
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/(?:\b(export)\b[^;'"]*?\bfrom\s*|\bfrom\s*|\bimport\s*\(\s*)['"]([^'"]+)['"]/g)) {
+      const t = target(f, m[2])
+      if (!t || t === f) continue
+      if (!users.has(t)) users.set(t, new Set())
+      users.get(t).add(f)
+      if (m[1]) via.push([f, t])   // a barrel (index.ts) re-exports t: whoever imports the barrel uses t
+    }
+  for (const [barrel, t] of via) for (const u of users.get(barrel) ?? []) users.get(t).add(u)
+  return (file, text) => {
+    const rel = path.relative(REPO, file)
+    if (SCREEN_EXTRA.some(u => rel.startsWith(u))) return 'screen'
+    if (UI_EXTRA.some(u => rel.startsWith(u))) return 'component'
+    return (users.get(file)?.size ?? 0) >= 2 || /\{\s*\.\.\.\w+\s*\}/.test(text) ? 'component' : 'screen'
+  }
+}
+
+const TEST_FILE = /(\.(test|spec|stories)\.[cm]?[jt]sx?$)|(\/__tests__\/)/
 function scanClasses() {
+  const kindOf = fileKinds()
+  const elements = new Map()  // element -> {kind: component | part | screen, file}
   const classes = new Map()   // class -> [{element, classifier, size, rawSize, file, line}]
   const unreachable = []      // {file, line, expr, element}
   const compounds = []        // {file, line, element}
@@ -206,11 +241,20 @@ function scanClasses() {
   const srcRoot = ONLY ? path.join(REPO, ONLY) : REPO
   if (ONLY && !fs.existsSync(srcRoot)) die(`--only path not found: ${srcRoot}`)
   for (const file of walkFiles(srcRoot, ['.tsx', '.jsx', '.ts', '.js', '.mjs'])) {
+    if (TEST_FILE.test(file)) continue   // tests and stories are not the app
     const text = fs.readFileSync(file, 'utf8')
     if (!/class(Name)?\s*[=:{"']|\bcva\s*\(|\btv\s*\(/.test(text)) continue
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
     const rel = path.relative(REPO, file)
     const fileElem = kebab(path.basename(file).replace(/\.[^.]+$/, ''))
+    const kind = kindOf(file, text)
+    // a part of a component is a level under it: CardTitle in card.tsx → card.title. A screen gets no Element.
+    const note = e => {
+      if (kind !== 'screen' && e !== fileElem && e.startsWith(fileElem + '-')) e = `${fileElem}.${e.slice(fileElem.length + 1)}`
+      const k = kind === 'screen' ? 'screen' : e.includes('.') ? 'part' : 'component'
+      if (!elements.has(e) || elements.get(e).kind === 'screen') elements.set(e, { kind: k, file: rel })
+      return e
+    }
     const cvaVars = new Set()
     const line = n => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1
 
@@ -328,7 +372,7 @@ function scanClasses() {
       if (ts.isJsxAttribute(node)) {
         const an = node.name.getText(sf)
         if (an === 'className' || an === 'class') {
-          const attr = { element: enclosingElement(node), file: rel, line: line(node) }
+          const attr = { element: note(enclosingElement(node)), file: rel, line: line(node) }
           const init = node.initializer
           if (init) collectFrom(ts.isJsxExpression(init) ? init.expression : init, attr)
         }
@@ -336,13 +380,13 @@ function scanClasses() {
       if (ts.isVariableDeclaration(node) && node.initializer && ts.isCallExpression(node.initializer) &&
         CVA_FNS.has((() => { const e = node.initializer.expression; return ts.isIdentifier(e) ? e.text : null })())) {
         if (ts.isIdentifier(node.name)) cvaVars.add(node.name.text)
-        collectCva(node.initializer, { element: enclosingElement(node), file: rel, line: line(node) })
+        collectCva(node.initializer, { element: note(enclosingElement(node)), file: rel, line: line(node) })
       }
       ts.forEachChild(node, visit)
     }
     visit(sf)
   }
-  return { classes, unreachable, compounds, unknownSizes }
+  return { classes, unreachable, compounds, unknownSizes, elements }
 }
 
 // =========================================================================
@@ -685,7 +729,8 @@ function build(inventory, compiled, resolver) {
     shadcn: SHADCN, repo: REPO, entry: path.relative(REPO, ENTRY), out: OUT,
     unreachable: inventory.unreachable, compoundVariants: inventory.compounds,
     unknownSizeKeys: inventory.unknownSizes, offScale: [], rawLiteral: [],
-    nearDuplicate: [], unnamedRole: [], unmappable: [],
+    nearDuplicate: [], unnamedRole: [], unmappable: [], screenColors: [],
+    elements: [...inventory.elements].map(([element, v]) => ({ element, ...v })),
     bindings: [], skippedSelectors: compiled.skippedSelectors,
     conflicts: [], filledModes: [], classes: inventory.classes.size, cssHits: compiled.hits.length,
   }
@@ -788,7 +833,9 @@ function build(inventory, compiled, resolver) {
     const attrs = inventory.classes.get(hit.cls) || []
     const sample = attrs[0] || { element: null }
     const elements = [...new Set(attrs.map(a => a.element).filter(Boolean))]
-    const el = elements[0] || 'shared'
+    const isScreen = e => inventory.elements.get(e)?.kind === 'screen'
+    const el = elements.find(e => !isScreen(e)) || elements[0] || 'shared'   // a component owns a class it shares with a screen
+    const screen = isScreen(el)
     const src = `${hit.cls}${sample.file ? `, ${sample.file}:${sample.line}` : ''}`
 
     if (/\[[^\]]*\]/.test(hit.cls.replace(/^\S*?:/, '')) && /[[#\d]/.test(hit.cls)) {
@@ -829,6 +876,10 @@ function build(inventory, compiled, resolver) {
       if (r.gtc || (r.colorMix && r.colorMix.inner.gtc)) {
         // already themed in CSS — record binding only
         report.bindings.push({ element: el, classifier: sample.classifier || null, property: hit.prop, token: alias, state: hit.state, from: src })
+      } else if (screen) {
+        // a screen's look reads a Theme role: list the colour for a role, mint no screen token
+        report.screenColors.push({ element: el, class: hit.cls, property: hit.prop, value: alias, alpha: alphaPct, from: src })
+        continue
       } else if (!SHADCN || !bridgeCovers(r, compiled)) {
         // raw-Tailwind color — needs a design role (§5 step 6: propose, never guess)
         const parts = ['theme', el]
@@ -868,6 +919,10 @@ function build(inventory, compiled, resolver) {
       }
       if (r.gtc && !r.gtc.path.startsWith('global.')) {   // CSS already routes through a component token
         report.bindings.push({ element: el, property: hit.prop, token: a, from: src })
+        continue
+      }
+      if (screen) {   // a screen's structure reads a Global step, no component token
+        report.bindings.push({ element: el, screen: true, property: hit.prop, token: a, from: src })
         continue
       }
       if (sample.rawSize && !sample.size) {   // off-scale size key (icon …) — bind, don't pollute medium
@@ -1085,6 +1140,8 @@ const counts = {
   unnamedRole: report.unnamedRole.length, unmappable: report.unmappable.length,
   bindings: report.bindings.length, conflicts: report.conflicts.length,
   compoundVariants: report.compoundVariants.length, shadcn: SHADCN,
+  components: report.elements.filter(e => e.kind !== 'screen').length,
+  screens: report.elements.filter(e => e.kind === 'screen').length, screenColors: report.screenColors.length,
 }
 if (JSON_ONLY) console.log(JSON.stringify(counts))
 else {
@@ -1094,4 +1151,5 @@ else {
   for (const k of ['unreachable', 'offScale', 'rawLiteral', 'nearDuplicate', 'unnamedRole', 'unmappable'])
     console.log(`  ${k}: ${counts[k]}`)
   console.log(`  bindings: ${counts.bindings}, conflicts: ${counts.conflicts}, compoundVariants: ${counts.compoundVariants}`)
+  console.log(`  components: ${counts.components}, screens: ${counts.screens}, screenColors: ${counts.screenColors}`)
 }
