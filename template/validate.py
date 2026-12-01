@@ -94,12 +94,12 @@ SIZE_MODES = {"2xsmall", "xsmall", "small", "medium", "large", "xlarge", "2xlarg
 GROUPS = ("global", "theme", "component")
 # in Global the Element slot is the token type's subgroup (the article: "the parameter type fills this slot")
 GLOBAL_SUBGROUPS = {"color", "typography", "effects", "radius", "border", "size-unit", "motion", "z-index"}
-# ponytail: a mode named by layout or screen can only be caught by a word list; the rule pass
+# Limit: a mode named by layout or screen can only be caught by a word list; the rule pass
 # (:audit `role-based names`) covers the names this list does not know
 # the states the article names (default, hover, active, disabled) plus focus / pressed; a default
 # variant is a Classifier named `primary` / `base`, never `default`
 STATES = {"default", "hover", "active", "focus", "disabled", "pressed"}
-# ponytail: a context-plus-type Element (sidebar-text, badge-color) is caught by its last word; one that ends
+# Limit: a context-plus-type Element (sidebar-text, badge-color) is caught by its last word; one that ends
 # in another element (card-badge) cannot be told from alert-dialog here and is left to the rule pass
 TYPE_WORDS = {"color", "typography", "text", "spacing", "size", "radius", "border", "surface", "icon", "shadow", "font"}
 LAYOUT_MODES = {"phone", "tablet", "mobile", "desktop", "expanded", "marketing", "dashboard"}
@@ -119,7 +119,7 @@ def factual(name, t, v, n):
     if t == "fontWeight": return v == n
     return True
 FACTUAL_ROLES = {"full"}   # radius.full = a pill
-# ponytail: a colour named by its value is caught by CSS/Tailwind hue words and hex; a rarer colour
+# Limit: a colour named by its value is caught by CSS/Tailwind hue words and hex; a rarer colour
 # word (salmon, khaki) is left to the :audit rule pass `value-named global`
 COLOR_WORDS = {"white", "black", "transparent", "gray", "grey", "slate", "zinc", "neutral", "stone", "red", "orange",
                "amber", "yellow", "lime", "green", "emerald", "teal", "cyan", "sky", "blue", "indigo", "violet",

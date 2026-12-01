@@ -9,7 +9,7 @@ an alias becomes var(). Defaults go in :root. Modes become override blocks:
 Every mode switches on the page root or on any one element. A var() is computed where it is declared,
 so Theme / Component defaults are declared again on every [data-brand] element (they pick up its Global
 overrides) and theme blocks reach a [data-brand] inside them.
-ponytail: a [data-brand] inside a light subtree inside a dark one reads dark; add per-depth selectors if that nesting matters.
+Limit: a [data-brand] inside a light subtree inside a dark one reads dark; add per-depth selectors if that nesting matters.
 
 Run: python3 css.py [token-root] [out.css]   (defaults: this script's folder, <root>/tokens.css)
      python3 css.py --selftest"""
@@ -49,7 +49,7 @@ def render(t, v, warn, at):
         if v.get("colorSpace") == "srgb" and all(isinstance(c, (int, float)) for c in v["components"]):
             return "#" + "".join(f"{round(c * 255):02x}" for c in v["components"]) + alpha
         if "hex" in v: return v["hex"] + alpha
-        # ponytail: color() covers the predefined RGB / XYZ spaces; oklch, lab, hsl need their own functions
+        # Limit: color() covers the predefined RGB / XYZ spaces; oklch, lab, hsl need their own functions
         return f"color({v.get('colorSpace')} {' '.join(str(c) for c in v['components'])} / {a})"
     if isinstance(v, str):
         m = REF.match(v)
