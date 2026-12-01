@@ -7,8 +7,8 @@ through a chain), a color token under component (looks live in theme), a non-fac
 scale key (global.size-unit.12 must be 12px), theme and size modes mixed in one token,
 a $value that doesn't mirror the default mode (light / medium), a global token carrying
 a theme or size mode (a mode on a global token is a brand; $value is the default brand),
-a brand or combined mode (ocean-dark) on a theme/component token, or a colour ramp mixing
-two step-key schemes (red.1 … 5 beside red.600), a top-level group other than global /
+a brand or combined mode (ocean-dark) on a theme/component token, a $type that is not a DTCG
+type (spacing), a component token outside a component folder (component.radius), a top-level group other than global /
 theme / component, a theme token aliasing a component token, a component token whose alias
 chain ends in a colour (whatever $type it declares), a State (hover, disabled) that is not the last level, an Element named by
 context plus type (sidebar-text, badge-color), a value in the DTCG draft string notation ("16px", "#fff":
@@ -31,6 +31,9 @@ REF = re.compile(r"^\{([^}]+)\}$")
 MODE = "com.buninux.mode"   # $extensions key holding per-mode values (DTCG asks for a vendor-specific key)
 # DTCG 2025.10 units per $type
 UNITS = {"dimension": {"px", "rem"}, "duration": {"ms", "s"}}
+# DTCG Format Module 2025.10 types; GTC invents none (rules.md GL2)
+DTCG_TYPES = {"color", "dimension", "fontFamily", "fontWeight", "duration", "cubicBezier", "number",
+              "strokeStyle", "border", "transition", "shadow", "gradient", "typography"}
 FONT_WEIGHTS = {"thin", "hairline", "extra-light", "ultra-light", "light", "normal", "regular", "book", "medium",
                 "semi-bold", "demi-bold", "bold", "extra-bold", "ultra-bold", "black", "heavy", "extra-black", "ultra-black"}
 
@@ -151,15 +154,6 @@ def check(data):
                 errors.append(f"raw value in theme/component (forbidden): {name} = {json.dumps(v)}")
 
     # GTC model rules the merged tree can answer mechanically
-    # one colour ramp, one step-key scheme: 1 … 10 (the template's) or 50 … 950 (Tailwind's), never both
-    ramps = {}
-    for n, nd in nodes.items():
-        parts = n.split(".")
-        if len(parts) == 4 and parts[:2] == ["global", "color"] and nd.get("$type") == "color" and parts[3].isdigit():
-            ramps.setdefault(parts[2], set()).add(int(parts[3]))
-    for hue, keys in sorted(ramps.items()):
-        if min(keys) <= 10 and max(keys) >= 50:
-            errors.append(f"two step-key schemes in one colour ramp: global.color.{hue} [{', '.join(map(str, sorted(keys)))}]")
     brands = {m for n, nd in nodes.items() if n.startswith("global.") for m in nd.get("$extensions", {}).get(MODE, {})} - THEME_MODES - SIZE_MODES - LAYOUT_MODES
     def reaches_color(n, seen=()):
         return any(r in nodes and r not in seen and (nodes[r].get("$type") == "color" or reaches_color(r, seen + (n,)))
@@ -172,6 +166,10 @@ def check(data):
         for v in [node["$value"], *modes.values()]:
             if bad_shape(node.get("$type"), v):
                 errors.append(f"not a DTCG 2025.10 {node['$type']} value (run the skill's migrate.py): {name} = {json.dumps(v)}")
+        if node.get("$type") not in DTCG_TYPES | {None}:
+            errors.append(f"not a DTCG type (GTC invents none): {name} [$type {node['$type']}]")
+        if name.startswith("component.") and len(name.split(".")) < 3:
+            errors.append(f"component token outside a component folder (component.<component>.<token>): {name}")
         el = (name.split(".") + [""])[1]
         if name.startswith("global.") and el not in GLOBAL_SUBGROUPS:
             errors.append(f"global level 2 is not a token-type subgroup ({', '.join(sorted(GLOBAL_SUBGROUPS))}): {name}")
@@ -284,8 +282,28 @@ def selftest():
             {"global": {**g, "motion": {"duration": {"fast": al("duration", {"value": 100, "unit": "ms"})}}}},
         "not factual: global.typography.letter-spacing.-0-2": {"global": {**g, "typography": {"letter-spacing": {"-0-2": al("dimension", {"value": 0.2, "unit": "px"})}}}},
         "not factual: global.typography.font-weight.700": {"global": {**g, "typography": {"font-weight": {"700": al("fontWeight", 600)}}}},
+        "raw value in theme/component": {"global": g, "theme": {"a": al("color", "#fff")}},
+        "global aliases out": {"global": {**g, "radius": {"8": al("dimension", "{global.color.base.1}")}}},
+        "theme/size mode on a global token": {"global": {**g, "radius": {"8": al("dimension", {"value": 8, "unit": "px"}, {"dark": {"value": 8, "unit": "px"}})}}},
+        "brand mode on a theme token": {"global": {**g, "radius": {"8": al("dimension", {"value": 8, "unit": "px"}, {"ocean": {"value": 8, "unit": "px"}})}},
+                                        "theme": {"a": al("color", "{global.color.base.1}", {"ocean": "{global.color.base.1}"})}},
+        "not a DTCG type": {"global": {**g, "size-unit": {"8": al("spacing", {"value": 8, "unit": "px"})}}},
+        "outside a component folder": {"global": g, "component": {"radius": al("dimension", "{global.radius.8}")}},
         "State always comes last): theme.button.default.primary": {"global": g, "theme": {"button": {"default": {"primary": al("color", "{global.color.base.1}")}}}},
     }
+    covers = {"unknown group": "G1 G2", "state is not the last level": "L2", "State always comes last": "L2",
+              "element named by context": "L5", "mode named by layout": "L5", "more than 5 levels": "L6",
+              "not a token-type subgroup": "GL1", "not a DTCG type": "GL2", "raw value in theme/component": "GL5",
+              "global aliases out": "GL5", "names a value": "GL6", "scale key not factual": "GL6", "not factual": "GL6",
+              "theme/size mode on a global token": "GL7", "theme aliases component": "T1", "theme aliases theme": "T1",
+              "size mode on a theme token": "T4", "brand mode on a theme token": "T4", "resolves to a colour": "C1",
+              "component aliases component": "C2", "outside a component folder": "C4", "theme mode on a component token": "C5",
+              "DTCG 2025.10": "F1", "draft-format modes": "F1"}
+    tested = {r for w, rs in covers.items() if any(w in b for b in bad) for r in rs.split()} | {"C3"}  # C3: the `ok` tree
+    rules = pathlib.Path(__file__).with_name("rules.md")
+    if rules.exists():
+        need = set(re.findall(r"^\| (\w+\d) \|.*\| check[^|]*\|\s*$", rules.read_text(), re.M))
+        assert need <= tested, f"check rules with no fixture: {sorted(need - tested)}"
     for want, data in bad.items():
         errs = check(data)[1]
         assert any(want in e for e in errs), (want, errs)
