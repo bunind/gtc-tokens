@@ -13,7 +13,10 @@ theme / component, a theme token aliasing a component token, a component token w
 chain ends in a colour (whatever $type it declares), a State (hover, disabled) that is not the last level, an Element named by
 context plus type (sidebar-text, badge-color), a value in the DTCG draft string notation ("16px", "#fff":
 DTCG 2025.10 wants { value, unit } and a colour object — migrate.py rewrites a tree), a mode named after a layout or screen
-(tablet, dashboard), or a root that holds no tokens at all.
+(tablet, dashboard), a Global last level that names a value instead of a step or role
+(size-unit.small, color.white, color.indigo, color.raw.2563eb), a DTCG 2025.10 shape or unit
+broken anywhere (inside a shadow too; a $type set on a group applies to its tokens), or a root
+that holds no tokens at all.
 A mode word appearing in a token path is fine — it can be a Classifier/Identifier naming
 a look or context slot.
 Reads <root>/*/**/*.json plus a single-file root (tokens.json / *.tokens.json).
@@ -24,8 +27,27 @@ import json, re, sys, pathlib
 HERE = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else pathlib.Path(__file__).parent
 REF = re.compile(r"^\{([^}]+)\}$")
 MODE = "com.buninux.mode"   # $extensions key holding per-mode values (DTCG asks for a vendor-specific key)
-# DTCG 2025.10 value shapes: the keys a raw value of that $type must carry
-SHAPE = {"dimension": ("value", "unit"), "duration": ("value", "unit"), "color": ("colorSpace", "components")}
+# DTCG 2025.10 units per $type
+UNITS = {"dimension": {"px", "rem"}, "duration": {"ms", "s"}}
+FONT_WEIGHTS = {"thin", "hairline", "extra-light", "ultra-light", "light", "normal", "regular", "book", "medium",
+                "semi-bold", "demi-bold", "bold", "extra-bold", "ultra-bold", "black", "heavy", "extra-black", "ultra-black"}
+
+def bad_shape(t, v):
+    """True when a raw value is not the DTCG 2025.10 shape of its $type (aliases always pass)."""
+    if isinstance(v, str) and REF.match(v): return False
+    if t == "shadow":
+        return any(not isinstance(s, dict) or bad_shape("color", s.get("color"))
+                   or any(bad_shape("dimension", s.get(k)) for k in ("offsetX", "offsetY", "blur", "spread"))
+                   for s in (v if isinstance(v, list) else [v]))
+    if t in UNITS:
+        return not (isinstance(v, dict) and isinstance(v.get("value"), (int, float)) and v.get("unit") in UNITS[t])
+    if t == "color":
+        return not (isinstance(v, dict) and "colorSpace" in v and isinstance(v.get("components"), list))
+    if t == "cubicBezier":
+        return not (isinstance(v, list) and len(v) == 4 and all(isinstance(x, (int, float)) for x in v))
+    if t == "fontWeight":
+        return not ((isinstance(v, (int, float)) and 1 <= v <= 1000) or v in FONT_WEIGHTS)
+    return False
 
 def deep_merge(dst, src):
     for k, v in src.items():
@@ -40,7 +62,9 @@ def load():
         deep_merge(merged, json.loads(f.read_text()))
     return merged
 
-def walk(node, path, tokens, raws, nodes):
+def walk(node, path, tokens, raws, nodes, typ=None):
+    if isinstance(node, dict):
+        typ = node.get("$type", typ)   # DTCG: a $type on a group applies to every token under it
     if isinstance(node, dict) and "$value" in node:
         refs = []
         def grab(v):
@@ -53,24 +77,35 @@ def walk(node, path, tokens, raws, nodes):
         for mv in node.get("$extensions", {}).get(MODE, {}).values():
             grab(mv)
         tokens[".".join(path)] = refs
-        nodes[".".join(path)] = node
+        nodes[".".join(path)] = {**node, "$type": typ} if typ else node
         return
     if isinstance(node, dict):
         for k, v in node.items():
             if k.startswith("$"): continue
-            walk(v, path + [k], tokens, raws, nodes)
+            walk(v, path + [k], tokens, raws, nodes, typ)
 
 THEME_MODES = {"light", "dark", "high-contrast", "ios", "android"}
 SIZE_MODES = {"2xsmall", "xsmall", "small", "medium", "large", "xlarge", "2xlarge"}
 GROUPS = ("global", "theme", "component")
 # ponytail: a mode named by layout or screen can only be caught by a word list; the rule pass
 # (:audit `role-based names`) covers the names this list does not know
-# ponytail: the interaction states the article names plus focus / pressed; `default` is left out (it also names a default look)
-STATES = {"hover", "active", "focus", "disabled", "pressed"}
+# the states the article names (default, hover, active, disabled) plus focus / pressed; a default
+# variant is a Classifier named `primary` / `base`, never `default`
+STATES = {"default", "hover", "active", "focus", "disabled", "pressed"}
 # ponytail: a context-plus-type Element (sidebar-text, badge-color) is caught by its last word; one that ends
 # in another element (card-badge) cannot be told from alert-dialog here and is left to the rule pass
 TYPE_WORDS = {"color", "typography", "text", "spacing", "size", "radius", "border", "surface", "icon", "shadow", "font"}
 LAYOUT_MODES = {"phone", "tablet", "mobile", "desktop", "expanded", "marketing", "dashboard"}
+# Global scales whose last level is the value itself (global.size-unit.12 = 12px); `12-8` = 12.8px
+FACTUAL = ("global.size-unit.", "global.radius.", "global.border.", "global.typography.font-size.", "global.color.opacity.")
+FACTUAL_KEY = re.compile(r"\d+(-\d+)?")
+FACTUAL_ROLES = {"full"}   # radius.full = a pill
+# ponytail: a colour named by its value is caught by CSS/Tailwind hue words and hex; a rarer colour
+# word (salmon, khaki) is left to the :audit rule pass `value-named global`
+COLOR_WORDS = {"white", "black", "transparent", "gray", "grey", "slate", "zinc", "neutral", "stone", "red", "orange",
+               "amber", "yellow", "lime", "green", "emerald", "teal", "cyan", "sky", "blue", "indigo", "violet",
+               "purple", "fuchsia", "pink", "rose", "brown", "navy", "maroon", "olive", "silver", "gold", "magenta"}
+HEX_KEY = re.compile(r"(?=.*[a-f])[0-9a-f]{6}([0-9a-f]{2})?")
 
 def check(data):
     tokens, raws, nodes = {}, {}, {}
@@ -116,9 +151,8 @@ def check(data):
         key = name.rsplit(".", 1)[-1]
         if "mode" in node.get("$extensions", {}):
             errors.append(f"draft-format modes ($extensions.mode; DTCG 2025.10 keeps them under {MODE} — run the skill's migrate.py): {name}")
-        want = SHAPE.get(node.get("$type"))
         for v in [node["$value"], *modes.values()]:
-            if want and not (isinstance(v, str) and REF.match(v)) and not (isinstance(v, dict) and all(k in v for k in want)):
+            if bad_shape(node.get("$type"), v):
                 errors.append(f"not a DTCG 2025.10 {node['$type']} value (run the skill's migrate.py): {name} = {json.dumps(v)}")
         el = (name.split(".") + [""])[1]
         if not name.startswith("global.") and "-" in el and el.rsplit("-", 1)[-1] in TYPE_WORDS:
@@ -131,6 +165,11 @@ def check(data):
             errors.append(f"component token resolves to a colour (looks live in theme): {name}")
         for m in modes.keys() & LAYOUT_MODES:
             errors.append(f"mode named by layout or screen (name modes by design role): {name} [{m}]")
+        # a Global last level is the value (size-unit.12), a step (base.0) or a role (brand) — never a value's name
+        if name.startswith(FACTUAL) and not name.startswith("global.border.style.") and not FACTUAL_KEY.fullmatch(key) and key not in FACTUAL_ROLES:
+            errors.append(f"global key names a value, not the value itself (global.size-unit.12 = 12px): {name}")
+        if name.startswith("global.color.") and ".opacity." not in name and (key in COLOR_WORDS or HEX_KEY.fullmatch(key)):
+            errors.append(f"global key names a value, not a step or role (global.color.base.0, global.color.brand): {name}")
         # effects keys (shadow.1…3, blur.1…3) are elevation roles, not factual px
         if name.startswith("global.") and key.isdigit() and not name.startswith("global.effects."):
             for v in [node["$value"], *modes.values()]:  # a brand value on a factual key must be factual too
@@ -198,6 +237,14 @@ def selftest():
         "draft-format modes": {"global": g, "theme": {"a": {"$type": "color", "$value": "{global.color.base.1}", "$extensions": {"mode": {"dark": "{global.color.base.1}"}}}}},
         "scale key not factual": {"global": {**g, "border": {"2": {"$type": "dimension", "$value": {"value": 1, "unit": "px"}}}}},
         "no tokens found": {},
+        "names a value, not the value": {"global": {**g, "size-unit": {"small": al("dimension", {"value": 12, "unit": "px"})}}},
+        "names a value, not a step": {"global": {"color": {"white": g["color"]["base"]["1"]}}},
+        "not a DTCG 2025.10 shadow": {"global": {**g, "effects": {"shadow": {"1": al("shadow", {"color": "#000", "offsetX": "0px",
+                                      "offsetY": "1px", "blur": "2px", "spread": "0px"})}}}},
+        "not a DTCG 2025.10 dimension value": {"global": {**g, "blur": {"1": al("dimension", {"value": 4, "unit": "em"})}}},
+        "component token resolves to a colour (looks live in theme): component.b.fill": {"global": {"color": {"$type": "color", "base": {"1": {"$value": g["color"]["base"]["1"]["$value"]}}}},
+                                             "component": {"b": {"fill": {"$value": "{global.color.base.1}"}}}},
+        "State always comes last): theme.button.default.primary": {"global": g, "theme": {"button": {"default": {"primary": al("color", "{global.color.base.1}")}}}},
     }
     for want, data in bad.items():
         errs = check(data)[1]

@@ -3,10 +3,13 @@
 
 Every token becomes a CSS variable named by its path (theme.button.surface → --theme-button-surface);
 an alias becomes var(). Defaults go in :root. Modes become override blocks:
-  a mode on a Global token is a brand      → :root[data-brand="ocean"]
-  a theme mode (dark, high-contrast …)     → :root[data-theme="dark"], :root.dark
+  a mode on a Global token is a brand      → [data-brand="ocean"]
+  a theme mode (dark, high-contrast …)     → [data-theme="dark"], .dark
   a size mode on a Component token         → [data-component="button"][data-size="small"]
-Set data-brand / data-theme on the root element: Theme variables are computed where they are declared.
+Every mode switches on the page root or on any one element. A var() is computed where it is declared,
+so Theme / Component defaults are declared again on every [data-brand] element (they pick up its Global
+overrides) and theme blocks reach a [data-brand] inside them.
+ponytail: a [data-brand] inside a light subtree inside a dark one reads dark; add per-depth selectors if that nesting matters.
 
 Run: python3 css.py [token-root] [out.css]   (defaults: this script's folder, <root>/tokens.css)
      python3 css.py --selftest"""
@@ -69,19 +72,20 @@ def render(t, v, warn, at):
 
 def emit(root, warn=lambda m: print("warning: " + m, file=sys.stderr)):
     data = load(root)
-    rootdecls, blocks = {}, {}
+    globaldecls, rootdecls, blocks = {}, {}, {}
     for path, n in (t for k, v in data.items() for t in tokens(v, (k,))):
         t, name = n.get("$type", ""), var(path)
-        rootdecls[name] = render(t, n["$value"], warn, path)
         group, element = path.split(".")[0], path.split(".")[1] if "." in path else ""
+        (globaldecls if group == "global" else rootdecls)[name] = render(t, n["$value"], warn, path)
         for mode, mv in n.get("$extensions", {}).get(MODE, {}).items():
             if mode in DEFAULT_MODES or mv == n["$value"]: continue
-            if group == "global": sel, order = f':root[data-brand="{mode}"]', 1
+            if group == "global": sel, order = f'[data-brand="{mode}"]', 1
             elif mode in SIZE_MODES: sel, order = f'[data-component="{element}"][data-size="{mode}"]', 3
-            else: sel, order = f':root[data-theme="{mode}"], :root.{mode}', 2
+            else: sel, order = f'[data-theme="{mode}"], .{mode}, [data-theme="{mode}"] [data-brand], .{mode} [data-brand]', 2
             blocks.setdefault((order, sel), {})[name] = render(t, mv, warn, f"{path}@{mode}")
     out = ["/* Generated from the GTC token tree by css.py — do not edit; change the tokens and rerun. */", ""]
-    for sel, decls in [((0, ":root"), rootdecls)] + sorted(blocks.items()):
+    defaults = [((0, ":root"), globaldecls), ((0, ':root, [data-brand], [data-theme="light"]'), rootdecls)]
+    for sel, decls in defaults + sorted(blocks.items()):
         out += [f"{sel[1]} {{"] + [f"  {k}: {v};" for k, v in sorted(decls.items())] + ["}", ""]
     return "\n".join(out)
 
@@ -98,8 +102,9 @@ def selftest():
         css = emit(root, warns.append)
     assert not warns, warns
     assert '--theme-surface-page: var(--global-color-base-1);' in css, "theme default not in :root"
-    assert ':root[data-theme="dark"], :root.dark {' in css and '--theme-surface-page: var(--global-color-base-10);' in css, "dark block"
-    assert ':root[data-brand="ocean"] {\n  --global-color-brand-3: #0e7490;\n}' in css, "brand block"
+    assert ':root, [data-brand], [data-theme="light"] {\n' in css, "theme/component defaults not redeclared per brand"
+    assert '[data-theme="dark"], .dark, [data-theme="dark"] [data-brand], .dark [data-brand] {' in css and '--theme-surface-page: var(--global-color-base-10);' in css, "dark block"
+    assert '\n[data-brand="ocean"] {\n  --global-color-brand-3: #0e7490;\n}' in css, "brand block"
     assert '[data-component="button"][data-size="small"] {' in css, "size block"
     assert 'cubic-bezier(0, 0, 1, 1)' in css and '0px 1px 2px 0px #0000001a' in css, "composite values"
     print("selftest OK")
