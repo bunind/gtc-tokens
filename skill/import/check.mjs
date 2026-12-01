@@ -35,18 +35,21 @@ function importRepo(cssFiles, links = { node_modules: 'node_modules' }) {
   return { out, counts }
 }
 
+// flatten an emitted tree the way validate.py does: path -> token node
+function readTokens(dir) {
+  const tree = {}, tokens = {}
+  const merge = (dst, src) => { for (const [k, v] of Object.entries(src)) { if (v && typeof v === 'object' && dst[k] && typeof dst[k] === 'object') merge(dst[k], v); else dst[k] = v } }
+  const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.name.endsWith('.json') && !e.name.startsWith('_')) merge(tree, JSON.parse(fs.readFileSync(p, 'utf8'))) } }
+  const flat = (node, pre) => { if (node && typeof node === 'object') { if ('$value' in node) { tokens[pre] = node; return } for (const [k, v] of Object.entries(node)) if (!k.startsWith('$')) flat(v, pre ? pre + '.' + k : k) } }
+  walk(dir); flat(tree, '')
+  return tokens
+}
+
 try {
   const { out, counts } = importRepo({ 'app/globals.css': globalsCss })
   assert.ok(counts.shadcn, 'shadcn not detected on the inline-vars fixture')
 
-  // flatten the emitted tree the way validate.py does
-  const tokens = {}
-  const merge = (dst, src) => { for (const [k, v] of Object.entries(src)) { if (v && typeof v === 'object' && dst[k] && typeof dst[k] === 'object') merge(dst[k], v); else dst[k] = v } }
-  const tree = {}
-  const walkDir = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walkDir(p); else if (e.name.endsWith('.json') && !e.name.startsWith('_')) merge(tree, JSON.parse(fs.readFileSync(p, 'utf8'))) } }
-  walkDir(out)
-  const flat = (node, pre) => { if (node && typeof node === 'object') { if ('$value' in node) { tokens[pre] = node; return } for (const [k, v] of Object.entries(node)) if (!k.startsWith('$')) flat(v, pre ? pre + '.' + k : k) } }
-  flat(tree, '')
+  const tokens = readTokens(out)
 
   // 1 — component.button.size exists with exactly three modes
   const size = tokens['component.button.size']
@@ -97,11 +100,7 @@ try {
     'app/card.tsx': "export function Card({ className, ...props }) { return <div className={className + ' rounded-xl'} {...props} /> }\n" +
       "export function CardTitle({ className, ...props }) { return <div className={className + ' rounded-sm'} {...props} /> }\n",
     'components/login-page.tsx': "export default function LoginPage() { return <main className='rounded-lg bg-sky-500'>Sign in</main> }\n" })
-  const kt = {}; const ktree = {}
-  const walk2 = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk2(p); else if (e.name.endsWith('.json') && !e.name.startsWith('_')) merge(ktree, JSON.parse(fs.readFileSync(p, 'utf8'))) } }
-  walk2(kinds.out)
-  const flat2 = (node, pre) => { if (node && typeof node === 'object') { if ('$value' in node) { kt[pre] = node; return } for (const [kk, v] of Object.entries(node)) if (!kk.startsWith('$')) flat2(v, pre ? pre + '.' + kk : kk) } }
-  flat2(ktree, '')
+  const kt = readTokens(kinds.out)
   assert.ok(kt['component.card.radius'], 'component.card.radius missing: a card under app/ was not read as a component')
   assert.ok(kt['component.card.title.radius'], 'component.card.title.radius missing: a part is a level under its component')
   assert.ok(!Object.keys(kt).some(n => n.includes('card-title')), 'compound Element card-title emitted')
@@ -118,11 +117,7 @@ try {
       "const sizes = { sm: 'h-8', md: 'h-10', lg: 'h-12' }\n" +
       "const variants = { primary: 'bg-indigo-600 text-white', danger: 'bg-red-600 text-white', ghost: 'bg-transparent' }\n" +
       "export function Pill({ size = 'md', variant = 'primary', ...props }) { return <span className={`${sizes[size]} ${variants[variant]} ${other[size]}`} {...props} /> }\n" })
-  const mt = {}, mtree = {}
-  const walk3 = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk3(p); else if (e.name.endsWith('.json') && !e.name.startsWith('_')) merge(mtree, JSON.parse(fs.readFileSync(p, 'utf8'))) } }
-  walk3(maps.out)
-  const flat3 = (node, pre) => { if (node && typeof node === 'object') { if ('$value' in node) { mt[pre] = node; return } for (const [kk, v] of Object.entries(node)) if (!kk.startsWith('$')) flat3(v, pre ? pre + '.' + kk : kk) } }
-  flat3(mtree, '')
+  const mt = readTokens(maps.out)
   assert.deepStrictEqual(Object.keys(mt['component.pill.size']?.$extensions?.mode ?? {}).sort(), ['large', 'medium', 'small'], 'size map did not give component.pill.size three modes')
   assert.ok(mt['theme.pill.primary.text'] && mt['theme.pill.danger.text'], 'a class shared by two variants gave only one role')
   assert.ok(!Object.keys(mt).some(n => n.includes('.raw.')), 'transparent was minted as a colour token')

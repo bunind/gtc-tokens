@@ -45,7 +45,13 @@ Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-br
 
 - **`skill/`**: the `/gtc-tokens` Claude Code skill. Copy it into `~/.claude/skills/gtc-tokens/` to use. It bundles its own copy of the template so `:new` works standalone, and that copy stays identical to `template/`.
 
-- **`skill/import/`**: the `:import` extractor — `import.mjs` (no dependencies of its own) and `check.mjs`, which runs it against a shadcn button fixture and asserts the routing still holds.
+- **`skill/import/`**: the `:import` extractor — `import.mjs` (no dependencies of its own) and `check.mjs`, which runs it against a shadcn button fixture and asserts the routing still holds. Run it after any change to `import.mjs`:
+
+  ```
+  mkdir -p /tmp/gtc-deps && cd /tmp/gtc-deps && echo '{"name":"d","private":true}' > package.json
+  npm i typescript@6 postcss tailwindcss@4 @tailwindcss/node
+  node <repo>/skill/import/check.mjs /tmp/gtc-deps
+  ```
 
 - **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Run `python3 validate.py` to check it against the GTC model and `python3 css.py` to write `tokens.css`.
 
