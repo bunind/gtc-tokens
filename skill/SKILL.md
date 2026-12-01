@@ -11,7 +11,7 @@ Operate design token sets built on the GTC model. The rulebook is `reference.md`
 
 1. Read `reference.md`.
 2. Locate the **token root**: a folder containing `global/` + `theme/` + `component/`, or a single `tokens.json` / `*.tokens.json`. Search the cwd, then ask the user if nothing is found. `:new` skips this — it creates the root.
-3. Route on the command word. Accept it in any form the user types — normalize by lowercasing and stripping a leading `:` or `/gtc-tokens` prefix, then match the bare word `audit` / `create` / `new` / `sync` / `import`. All of these route to `:sync`: `/gtc-tokens:sync`, `/gtc-tokens :sync`, `/gtc-tokens sync`, and a bare arg of `sync` or `:sync`. No command word, or an unrecognized one → show the menu.
+3. Route on the command word. Accept it in any form the user types — normalize by lowercasing and stripping a leading `:` or `/gtc-tokens` prefix, then match the bare word `audit` / `create` / `new` / `sync` / `import` / `css`. All of these route to `:sync`: `/gtc-tokens:sync`, `/gtc-tokens :sync`, `/gtc-tokens sync`, and a bare arg of `sync` or `:sync`. No command word, or an unrecognized one → show the menu.
 
 **Output convention:** every data set shown to the user — audit findings, sync diffs, mapping proposals, created-token lists, bootstrap trees — is rendered as vertical records, never wide multi-column tables (they wrap unreadably in narrow terminals). One record per token/finding, one `label: value` line per field. Separate records with a single blank line — no divider lines. Fence as ` ```yaml ` so the field labels (`token:`, `value:`, `modes:`) get the highlighter's key color, and keep the `{}` braces on alias values so they read as real token references:
 
@@ -39,11 +39,11 @@ Present via AskUserQuestion — one question, "GTC Tokens — what do you want t
 | `New from template` | `:new`    | Start new GTC project from template         |
 | `Import from code`  | `:import` | Extract tokens from a Tailwind v4 codebase  |
 
-Five commands, four option slots: order by context and drop the least relevant — token root found → `:audit` first, drop `:new`; no token root → `:new` first, drop `:audit`. A free-text "Other" answer naming a dropped command routes to it. Run the chosen command's procedure.
+Six commands, four option slots: order by context and drop the least relevant — token root found → `:audit` first, drop `:new`; no token root → `:new` first, drop `:audit`. `:css` is never a menu option (every command that writes tokens already rewrites `tokens.css`); a free-text "Other" answer naming `:css` or a dropped command routes to it. Run the chosen command's procedure.
 
 ## :audit — read-only review
 
-1. Mechanical pass: `python3 <skill-dir>/validate.py <token-root>` — dangling refs, global-aliases-out, raw values in theme/component, cycles, color tokens in component, non-factual scale keys, mixed theme/size modes, `$value` not mirroring the default mode.
+1. Mechanical pass: `python3 <skill-dir>/validate.py <token-root>` — dangling refs, global-aliases-out, raw values in theme/component, cycles, color tokens in component, non-factual scale keys, mixed theme/size modes, a theme/size mode on Global, a brand or combined mode on Theme/Component, a colour ramp mixing two step-key schemes, `$value` not mirroring the default mode.
 2. Rule pass — check every token against reference.md rules the validator can't see. Report each under its short rule name (use these exact labels in the output):
    - `name order` — starts with a Group; level order `Group → Element → Classifier → Identifier → State`. In a Figma variable export the collection name carries the Group and variable paths start at Element (`avatar/size` under a `component` collection) — that is compliant, never a missing-Group finding.
    - `separators` — dots separate levels, hyphens only join words inside one level (`size-unit` ✓, `surface-page` ✗).
@@ -75,7 +75,7 @@ Five commands, four option slots: order by context and drop the least relevant �
 3. Follow the reference.md recipes (Working the tokens): new component = copy the `component/button/` shape, rename the key, repoint structural aliases per size mode, add `theme/<name>/` only if it needs its own look; variant = theme token aliasing a hue ramp; primitive = extend the factual scale (key = value).
 4. Name by the taxonomy: minimum levels; Classifier only if multi-variant; State last.
 5. Never write a raw value in theme/component — if no fitting global primitive exists, add the primitive first and say so.
-6. Finish: run the validator, then show the unified success confirmation — same shape for every `:create` action (created, deleted, moved), no emoji. One line stating the action and count, then a yaml record per affected token:
+6. Finish each intent before starting the next: run the validator, rewrite `tokens.css` (`:css`), then show the unified success confirmation — same shape for every `:create` action (created, deleted, moved), no emoji. One line stating the action and count, then a yaml record per affected token:
 
 ```yaml
   created: card (6 tokens)
@@ -87,12 +87,14 @@ Five commands, four option slots: order by context and drop the least relevant �
 
 Use the matching verb per action — `created` / `deleted` / `moved` — and for a move show `from:` and `to:` paths. If the validator fails, show its error instead of the success message.
 
+A new brand: give a brand mode to **every** Global step the Theme aliases for the look that changes, in every theme mode — list them first (`grep` the Theme for `{global.color.brand.`), e.g. light aliases `brand.3` and dark aliases `brand.2`, so ocean needs both. A step left out keeps the default brand in that mode; say which steps you set and which you left.
+
 ## :new — bootstrap a project
 
 1. Ask the user for the target folder; create it if missing.
 2. If it already contains `global/`, `theme/`, or `component/` — stop and report. Never overwrite an existing token set.
-3. Copy `<skill-dir>/template/` contents into it, plus `<skill-dir>/validate.py` and `<skill-dir>/reference.md` (rename to `README.md`).
-4. Run `python3 validate.py` in the new root; report the token count and tree.
+3. Copy `<skill-dir>/template/` contents into it, plus `<skill-dir>/validate.py`, `<skill-dir>/css.py` and `<skill-dir>/reference.md` (rename to `README.md`).
+4. Run `python3 validate.py` in the new root, then `python3 css.py` (writes `tokens.css`); report the token count, the tree and the CSS path.
 
 ## :import — extract tokens from a Tailwind v4 codebase
 
@@ -109,10 +111,11 @@ Extractor only: emits a DTCG tree + loss report, then hands off to `:sync` as so
 2. Run `python3 <skill-dir>/validate.py <tmp-dir>` — must exit 0 before anything is shown as a token set.
 3. **Elements.** The report's `elements` list says how each Element was read: `component`, `part` (a level under its component: `CardTitle` in `card.tsx` → `component.card.title`), or `screen` (no tokens of its own). The kind comes from how a file is used, never from its folder: a file 2+ files import (directly or through an `index` re-export) or that forwards props to its markup (`{...props}`) is a component; the rest are screens. Show the screens and components as two lists and confirm via `AskUserQuestion`; a wrong pick is fixed by rerunning with `--ui <path,...>` or `--screen <path,...>`. A screen's structure reads Global steps (`bindings` with `screen: true`); its colours are in `screenColors` — propose a Theme role for each like `unnamedRole`, never a screen-named token.
 4. **Role proposal** (non-shadcn repos only — shadcn cssVars are already roles and are bridge-inverted). The report's `unnamedRole` records are proposals from usage: confirm each via `AskUserQuestion`, never guess. Rename confirmed tokens in the emitted tree before sync.
-5. Present the loss report from `<tmp-dir>/_import-report.json` — counts first, then records as yaml. Six categories, ranked: `unreachable` (class arrives via variable/prop — static analysis cannot see it), `off-scale` (new factual primitive minted), `raw literal` (arbitrary values like `bg-[#2563eb]`), `near-duplicate` (two primitives within ~2% — the drift finding), `unnamed role`, `unmappable`. Every record carries `file:line` or the source var. Also surface `conflicts` (same token, two values — kept/dropped) and `compoundVariants` (reported, never modeled). State what did not come through and why — a confident wrong token set is worse than a short one.
-6. Hand off to `:sync` with A = the emitted tree, B = the token root from step 2. `:sync` owns the diff, confirmation, write, and final validator run.
+5. **Colour scales.** Imported hues keep the codebase's own step keys (Tailwind's `slate.50 … 950`, `indigo.600`); a single named colour (`--color-brand`) comes in as one token (`global.color.brand`). When the token root's ramps use other keys (the template's `1 … 5`), list each imported hue next to the root's ramp of the same name and ask via `AskUserQuestion`: map each used step onto the root's nearest step (show both values; mapping changes the colour), or keep the imported steps as a ramp of their own — under a new name when the root already has a ramp of that name (`red-600` cannot join `red.1 … 5`). A hue the root lacks keeps its own name and keys. Never mix two key schemes inside one ramp; `validate.py` rejects it.
+6. Present the loss report from `<tmp-dir>/_import-report.json` — counts first, then records as yaml. Six categories, ranked: `unreachable` (class arrives via variable/prop — static analysis cannot see it), `off-scale` (new factual primitive minted), `raw literal` (arbitrary values like `bg-[#2563eb]`), `near-duplicate` (two primitives within ~2% — the drift finding), `unnamed role`, `unmappable`. Every record carries `file:line` or the source var. Also surface `conflicts` (same token, two values — kept/dropped) and `compoundVariants` (reported, never modeled). State what did not come through and why — a confident wrong token set is worse than a short one.
+7. Hand off to `:sync` with A = the emitted tree, B = the token root from step 2. `:sync` owns the diff, confirmation, write, and final validator run.
 
-Fixture check (run after any change to `import/import.mjs`): `node <skill-dir>/import/check.mjs <dir whose node_modules holds typescript@6 + postcss + tailwindcss@4 + @tailwindcss/node>` — asserts button size modes, theme light/dark, `$value` mirroring, no component colors, focus ring capture, validator exit 0, entry at a non-candidate path with vars in an `@import`ed file, pnpm layout. No such repo at hand:
+Fixture check (run after any change to `import/import.mjs`): `node <skill-dir>/import/check.mjs <dir whose node_modules holds typescript@6 + postcss + tailwindcss@4 + @tailwindcss/node>` — asserts button size modes, theme light/dark, `$value` mirroring, no component colors, focus ring capture, validator exit 0, entry at a non-candidate path with vars in an `@import`ed file, pnpm layout, components vs screens and parts as levels, classes picked from an object map, palette step names, and part owners. No such repo at hand:
 
 ```
 mkdir -p /tmp/gtc-deps && cd /tmp/gtc-deps && echo '{"name":"d","private":true}' > package.json
@@ -131,7 +134,11 @@ A = the source (incoming tokens — another `.json`, or a `/tokens-sync` DTCG ex
 
 1. Load both; flatten to `name → {$type, $value, modes}` (deep-merge folder trees the way validate.py does). Detect B's shape rather than assuming — a /tokens-sync export is a DTCG tree and may or may not carry `$extensions.mode`.
 2. Diff: added / removed / value-changed / mode-changed / type-changed. If there are zero deltas — whether A and B are the same path, or two different paths whose flattened tokens are identical — stop here and show the unified message `Token files are identical! Congrats` (nothing to sync, no confirmation, no validator run).
-3. Map incoming names that don't fit GTC into the taxonomy (Figma collection paths → `global.color.*` etc.); list unmappable names instead of guessing. **Match on `$type` + design role, never on raw value alone** — equal values across types (`font-size 12` vs `radius.12`, `letter-spacing 0` vs `opacity.0`) are coincidences, not mappings.
+3. Map incoming names that don't fit GTC into the taxonomy (Figma collection paths → `global.color.*` etc.); list unmappable names instead of guessing. **Match on `$type` + design role, never on raw value alone** — equal values across types (`font-size 12` vs `radius.12`, `letter-spacing 0` vs `opacity.0`) are coincidences, not mappings. **Shape clash:** A holds a token where B holds a group of the same name, or the reverse (an imported `global.color.brand` against B's `brand.1 … 5` ramp) — never overwrite either side; propose a name for the incoming value (B's step when the value matches one, else a new name) and confirm it.
 4. Present the diff grouped by change type; wait for confirmation. Never silently delete tokens that exist only in B — list them and let the user decide.
 5. Apply confirmed changes to B, preserving B's file layout (one file per folder stays one file per folder).
-6. Finish: run the validator; report applied / skipped counts.
+6. Finish: run the validator, rewrite `tokens.css` (`:css`); report applied / skipped counts.
+
+## :css — write tokens.css
+
+`python3 <skill-dir>/css.py <token-root> [out.css]` (default `<token-root>/tokens.css`). Every token becomes a CSS variable named by its path (`theme.button.surface` → `--theme-button-surface`), aliases become `var()`. Defaults go in `:root`; a brand mode on Global → `:root[data-brand="<brand>"]`; a theme mode → `:root[data-theme="dark"], :root.dark`; a size mode → `[data-component="<component>"][data-size="<size>"]`. Report the path and any warning it prints. Tell the user how to switch: `data-theme` / `class="dark"` and `data-brand` on the root element (a brand set on an inner element does not reach the Theme variables); `data-component` + `data-size` on the component's own element.

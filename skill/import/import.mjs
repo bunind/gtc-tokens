@@ -54,6 +54,18 @@ function dep(name, ok = () => true) {
 const DEPS_HINT = `\n\n       Install it in the repo, or in any directory and point the import at it:\n\n`
   + `         mkdir -p /tmp/gtc-deps && cd /tmp/gtc-deps && npm init -y && npm i typescript@6 postcss @tailwindcss/node\n`
   + `         node import.mjs --repo ${REPO} --deps /tmp/gtc-deps`
+// Tailwind's default palette by value: a colour written as a literal (shadcn's oklch roles) that
+// equals a palette step takes that step's name (global.color.slate.900), not a hex key.
+const PALETTE = new Map()
+for (const r of reqs) {
+  let css = null
+  try { css = fs.readFileSync(r.resolve('tailwindcss/theme.css'), 'utf8') } catch { continue }
+  for (const m of css.matchAll(/--color-([a-z]+)(?:-(\d+))?:\s*([^;]+);/g)) {
+    const hex = cssColorToHex(m[3].trim())
+    if (hex && !PALETTE.has(hex)) PALETTE.set(hex, `global.color.${m[1]}${m[2] ? '.' + m[2] : ''}`)
+  }
+  break
+}
 const postcss = dep('postcss')
 const twNode = dep('@tailwindcss/node')
 if (!postcss) die('no `postcss` resolvable from the target repo' + (DEPS_FROM ? ` or ${DEPS_FROM}` : '') + DEPS_HINT)
@@ -204,6 +216,7 @@ const VARIANT_KEYS = { default: 'primary', destructive: 'danger', error: 'danger
 // files import, or that forwards props to its markup ({...props}), is a UI component; the rest
 // (route files, one-off feature files) are screens. --ui / --screen <prefix,...> override.
 // Limit: import specifiers by regex, aliases tried as src/<x> and <x>; read tsconfig paths if a repo needs it
+let groupDirs = new Set()   // folders whose components are parts of one component named like the folder
 function fileKinds() {
   const SRC = ['.tsx', '.jsx', '.ts', '.js', '.mjs']
   const files = [...walkFiles(REPO, SRC)], known = new Set(files), users = new Map(), via = []
@@ -212,6 +225,16 @@ function fileKinds() {
       : /^[@~#]\//.test(spec) ? [path.join(REPO, 'src', spec.slice(2)), path.join(REPO, spec.slice(2))] : []
     for (const b of bases) for (const ext of ['', ...SRC, ...SRC.map(e => '/index' + e)]) if (known.has(b + ext)) return b + ext
   }
+  // a folder groups a component's parts when 2+ components in it carry the folder's name (data-table/*: DataTable…)
+  const prefixed = new Map()
+  for (const f of files) {
+    const dir = kebab(path.basename(path.dirname(f)))
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/\b(?:function|const|class)\s+([A-Z]\w*)/g))
+      if (kebab(m[1]).startsWith(dir + '-')) prefixed.set(f, (prefixed.get(f) ?? 0) + 1)
+  }
+  const perDir = new Map()
+  for (const [f, n] of prefixed) perDir.set(path.dirname(f), (perDir.get(path.dirname(f)) ?? 0) + n)
+  groupDirs = new Set([...perDir].filter(([, n]) => n >= 2).map(([d]) => d))
   for (const f of files)
     for (const m of fs.readFileSync(f, 'utf8').matchAll(/(?:\b(export)\b[^;'"]*?\bfrom\s*|\bfrom\s*|\bimport\s*\(\s*)['"]([^'"]+)['"]/g)) {
       const t = target(f, m[2])
@@ -248,9 +271,23 @@ function scanClasses() {
     const rel = path.relative(REPO, file)
     const fileElem = kebab(path.basename(file).replace(/\.[^.]+$/, ''))
     const kind = kindOf(file, text)
-    // a part of a component is a level under it: CardTitle in card.tsx → card.title. A screen gets no Element.
+    // a part of a component is a level under it. Its owner is the file's component (CardTitle in card.tsx →
+    // card.title), the folder that groups the parts (DataTablePagination in data-table/ → data-table.pagination),
+    // or, for a helper with a name of its own, the component its file declares (RadioGroupItem in
+    // config-drawer.tsx → config-drawer.radio-group-item). A screen gets no Element.
+    const owner = fileElem === 'index' ? kebab(path.basename(path.dirname(file))) : fileElem
+    const owners = [owner, groupDirs.has(path.dirname(file)) && kebab(path.basename(path.dirname(file)))].filter(Boolean).sort((a, b) => b.length - a.length)
+    const declared = new Set()
+    const findDecl = n => {
+      const nm = (ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) && n.name && ts.isIdentifier(n.name) ? n.name.text : null
+      if (nm && /^[A-Z]/.test(nm)) declared.add(kebab(nm))
+      ts.forEachChild(n, findDecl)
+    }
+    findDecl(sf)
     const note = e => {
-      if (kind !== 'screen' && e !== fileElem && e.startsWith(fileElem + '-')) e = `${fileElem}.${e.slice(fileElem.length + 1)}`
+      const own = owners.find(o => e !== o && e.startsWith(o + '-'))
+      if (kind !== 'screen' && own) e = `${own}.${e.slice(own.length + 1)}`
+      else if (kind !== 'screen' && declared.has(owner) && e !== owner && !owners.includes(e)) e = `${owner}.${e}`
       const k = kind === 'screen' ? 'screen' : e.includes('.') ? 'part' : 'component'
       if (!elements.has(e) || elements.get(e).kind === 'screen') elements.set(e, { kind: k, file: rel })
       return e
@@ -323,13 +360,47 @@ function scanClasses() {
           unreachable.push({ file: rel, line: line(node), expr: (name || '<call>') + '()', element: attr.element })
         return
       }
+      if (ts.isElementAccessExpression(node) && ts.isIdentifier(node.expression) && maps.has(node.expression.text))
+        return collectAxis(axisOf(node.expression.text), maps.get(node.expression.text), attr)
       if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
         const name = ts.isIdentifier(node) ? node.text : node.name.text
         if (name !== 'className' && name !== 'class' && !cvaVars.has(name))
           unreachable.push({ file: rel, line: line(node), expr: name, element: attr.element })
         return
       }
+      if ([ts.SyntaxKind.NullKeyword, ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NumericLiteral].includes(node.kind)) return
+      // anything else (a lookup into a map from another file, a tagged template …): report, never drop
+      unreachable.push({ file: rel, line: line(node), expr: node.getText(sf).slice(0, 80), element: attr.element })
     }
+
+    // one variant axis: { sm: '…', md: '…' } under `size`, { primary: '…' } under `variant`
+    function collectAxis(axis, obj, attr) {
+      for (const valP of obj.properties) {
+        const k = propName(valP)
+        const a = { ...attr, line: line(valP) }
+        if (axis === 'size') {
+          a.size = SIZE_KEYS[k] ?? null
+          a.rawSize = k
+          // `icon` is shadcn's square-button variant, not a size-scale mode — known, not unknown
+          if (!a.size && k !== 'icon') unknownSizes.push({ key: k, element: attr.element, file: rel, line: line(valP) })
+        } else if (axis === 'variant' || axis === 'intent' || axis === 'color') {
+          a.classifier = VARIANT_KEYS[k] ?? k
+        } else { a.extraAxis = `${axis}=${k}` }
+        collectFrom(valP.initializer, a)
+      }
+    }
+    // a class map picked by key (`sizes[size]`): the map's name says which axis its keys are
+    const axisOf = name => /size/i.test(name) ? 'size' : /variant|intent|colou?r|tone|kind|appearance/i.test(name) ? 'variant' : name
+    const unwrap = n => n && (ts.isAsExpression(n) || ts.isParenthesizedExpression(n) || (ts.isSatisfiesExpression && ts.isSatisfiesExpression(n))) ? unwrap(n.expression) : n
+    const maps = new Map()   // name -> object literal of class strings declared in this file
+    const findMaps = n => {
+      if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name)) {
+        const init = unwrap(n.initializer)
+        if (init && ts.isObjectLiteralExpression(init)) maps.set(n.name.text, init)
+      }
+      ts.forEachChild(n, findMaps)
+    }
+    findMaps(sf)
 
     function collectCva(call, attr) {
       collectFrom(call.arguments[0], attr)   // base classes
@@ -338,23 +409,8 @@ function scanClasses() {
       for (const p of cfg.properties) {
         const key = propName(p)
         if (key === 'variants' && p.initializer && ts.isObjectLiteralExpression(p.initializer)) {
-          for (const axisP of p.initializer.properties) {
-            const axis = propName(axisP)
-            if (!axisP.initializer || !ts.isObjectLiteralExpression(axisP.initializer)) continue
-            for (const valP of axisP.initializer.properties) {
-              const k = propName(valP)
-              const a = { ...attr, line: line(valP) }
-              if (axis === 'size') {
-                a.size = SIZE_KEYS[k] ?? null
-                a.rawSize = k
-                // `icon` is shadcn's square-button variant, not a size-scale mode — known, not unknown
-                if (!a.size && k !== 'icon') unknownSizes.push({ key: k, element: attr.element, file: rel, line: line(valP) })
-              } else if (axis === 'variant' || axis === 'intent' || axis === 'color') {
-                a.classifier = VARIANT_KEYS[k] ?? k
-              } else { a.extraAxis = `${axis}=${k}` }
-              collectFrom(valP.initializer, a)
-            }
-          }
+          for (const axisP of p.initializer.properties)
+            if (axisP.initializer && ts.isObjectLiteralExpression(axisP.initializer)) collectAxis(propName(axisP), axisP.initializer, attr)
         } else if (key === 'compoundVariants' && p.initializer && ts.isArrayLiteralExpression(p.initializer)) {
           compounds.push({ file: rel, line: line(p), element: attr.element })
           for (const el of p.initializer.elements) {
@@ -756,8 +812,8 @@ function build(inventory, compiled, resolver) {
   }
   const globalColor = (varName, hex, source) => {
     const named = varName && /^color-(.+)$/.exec(varName)
-    const p = named ? 'global.color.' + segs(named[1]) : 'global.color.raw.' + hex.slice(1)
-    if (!named) report.offScale.push({ token: p, value: hex, from: source })
+    const p = named ? 'global.color.' + segs(named[1]) : PALETTE.get(hex) || 'global.color.raw.' + hex.slice(1)
+    if (!named && !PALETTE.has(hex)) report.offScale.push({ token: p, value: hex, from: source })
     return putGlobal(p, 'color', hex, source)
   }
   const globalDim = (prop, px, source) => {
@@ -829,24 +885,35 @@ function build(inventory, compiled, resolver) {
 
   // 3 — class hits → component / theme tokens + global bindings
   const darkDims = []
+  const isScreen = e => inventory.elements.get(e)?.kind === 'screen'
   for (const hit of compiled.hits) {
-    const attrs = inventory.classes.get(hit.cls) || []
-    const sample = attrs[0] || { element: null }
-    const elements = [...new Set(attrs.map(a => a.element).filter(Boolean))]
-    const isScreen = e => inventory.elements.get(e)?.kind === 'screen'
-    const el = elements.find(e => !isScreen(e)) || elements[0] || 'shared'   // a component owns a class it shares with a screen
-    const screen = isScreen(el)
-    const src = `${hit.cls}${sample.file ? `, ${sample.file}:${sample.line}` : ''}`
-
-    if (/\[[^\]]*\]/.test(hit.cls.replace(/^\S*?:/, '')) && /[[#\d]/.test(hit.cls)) {
-      if (/\[(#|rgb|hsl|oklch|\d)/.test(hit.cls)) report.rawLiteral.push({ class: hit.cls, property: hit.prop, value: hit.value, from: src })
+    const all = inventory.classes.get(hit.cls) || []
+    if (/\[[^\]]*\]/.test(hit.cls.replace(/^\S*?:/, '')) && /[[#\d]/.test(hit.cls) && /\[(#|rgb|hsl|oklch|\d)/.test(hit.cls)) {
+      const a0 = all[0] || {}
+      report.rawLiteral.push({ class: hit.cls, property: hit.prop, value: hit.value, from: `${hit.cls}${a0.file ? `, ${a0.file}:${a0.line}` : ''}` })
     }
+    // every component that uses the class gets its own token; the screens share one pass (they mint none)
+    const groups = new Map()
+    for (const a of all) {
+      const k = !a.element ? 'shared' : isScreen(a.element) ? ' screen' : a.element
+      if (!groups.has(k)) groups.set(k, [])
+      groups.get(k).push(a)
+    }
+    if (!groups.size) groups.set('shared', [])
+    for (const [k, attrs] of groups) route(hit, attrs, k === ' screen' ? attrs[0].element : k, k === ' screen')
+  }
+
+  function route(hit, attrs, el, screen) {
+    const sample = attrs[0] || { element: null }
+    const classifiers = [...new Set(attrs.map(a => a.classifier || null))]
+    const src = `${hit.cls}${sample.file ? `, ${sample.file}:${sample.line}` : ''}`
 
     const r = resolve(hit.value, hit.mode)
     // runtime-measured library vars (Radix/Base UI popper sizes etc.) are never tokens
-    if (r.unknownVar && /^((radix|reka|cmdk|vaul|bits)-|(anchor|available|trigger)-(width|height)$)/.test(r.unknownVar)) continue
+    if (r.unknownVar && /^((radix|reka|cmdk|vaul|bits)-|(anchor|available|trigger)-(width|height)$)/.test(r.unknownVar)) return
     const colorId = COLOR_ID[hit.prop]
     const dimId = DIM_ID[hit.prop]
+    if (colorId && /^transparent$/i.test(String(r.value ?? hit.value).trim())) return   // no colour to token
 
     // resolve to a global alias (+ optional opacity)
     let alias = null, alphaPct = null, rawPx = null
@@ -871,7 +938,7 @@ function build(inventory, compiled, resolver) {
       if (!alias) {
         if (!['currentcolor', 'inherit', 'transparent', 'initial', 'canvas', 'canvastext'].includes(String(r.value || hit.value).toLowerCase()))
           report.unmappable.push({ class: hit.cls, property: hit.prop, value: hit.value, from: src })
-        continue
+        return
       }
       if (r.gtc || (r.colorMix && r.colorMix.inner.gtc)) {
         // already themed in CSS — record binding only
@@ -879,32 +946,40 @@ function build(inventory, compiled, resolver) {
       } else if (screen) {
         // a screen's look reads a Theme role: list the colour for a role, mint no screen token
         report.screenColors.push({ element: el, class: hit.cls, property: hit.prop, value: alias, alpha: alphaPct, from: src })
-        continue
+        return
       } else if (!SHADCN || !bridgeCovers(r, compiled)) {
-        // raw-Tailwind color — needs a design role: propose, never guess
-        const parts = ['theme', el]
-        if (sample.classifier) parts.push(sample.classifier)
-        parts.push(colorId)
-        if (hit.state) parts.push(hit.state)
-        const p = parts.join('.')
-        put(p, 'color', hit.mode, alias, src)
-        if (!SHADCN) report.unnamedRole.push({ token: p, class: hit.cls, property: hit.prop, from: src, why: 'role proposed from usage — confirm' })
+        // raw-Tailwind color — needs a design role: propose, never guess. One token per variant
+        // that uses the class (text-white on both primary and danger → two roles).
+        for (const cl of classifiers) {
+          const parts = ['theme', el]
+          if (cl) parts.push(cl)
+          parts.push(colorId)
+          if (hit.state) parts.push(hit.state)
+          const p = parts.join('.')
+          put(p, 'color', hit.mode, alias, src)
+          if (!SHADCN) report.unnamedRole.push({ token: p, class: hit.cls, property: hit.prop, from: src, why: 'role proposed from usage — confirm' })
+        }
       } else {
         report.bindings.push({ element: el, classifier: sample.classifier || null, property: hit.prop, token: bridgeTokenFor(r), state: hit.state, from: src })
       }
-      if (alphaPct != null) {
+      if (alphaPct != null) for (const cl of classifiers) {
         const parts = ['theme', el]
-        if (sample.classifier) parts.push(sample.classifier)
+        if (cl) parts.push(cl)
         parts.push('alpha', hit.state || colorId)
         put(parts.join('.'), 'number', hit.mode, `{${globalOpacity(alphaPct, src)}}`, src)
       }
-      continue
+      return
     }
 
     if (dimId) {
       // dimensions don't theme-switch; dark-scoped dim hits are skipped — collect
       // them so a dark-only dimension (no light counterpart) still shows as loss
-      if (hit.mode === 'dark') { darkDims.push({ el, dimId, class: hit.cls, property: hit.prop, from: src }); continue }
+      if (hit.mode === 'dark') { darkDims.push({ el, dimId, class: hit.cls, property: hit.prop, from: src }); return }
+      // a screen's widths and heights are layout (max-w-5xl), not spacing: keep the value, mint no step
+      if (screen && /(^|-)(width|height)$/.test(hit.prop)) {
+        report.bindings.push({ element: el, screen: true, property: hit.prop, value: String(r.value ?? hit.value), from: src })
+        return
+      }
       let a = alias
       if (!a && rawPx != null) a = `{${globalDim(hit.prop, rawPx, src)}}`
       // rounded-full emits calc(infinity * 1px) — the pill radius, 1000 on the starter scale
@@ -915,23 +990,24 @@ function build(inventory, compiled, resolver) {
         // keywords, percentages, viewport units, %-mixed calc: layout values, not token material
         if (!/^(auto|none|inherit|initial|fit-content|min-content|max-content|0|[\d.]+%|[\d.]+[sld]?v[hw])$/.test(vv) && !vv.includes('%'))
           report.unmappable.push({ class: hit.cls, property: hit.prop, value: hit.value, from: src })
-        continue
+        return
       }
       if (r.gtc && !r.gtc.path.startsWith('global.')) {   // CSS already routes through a component token
         report.bindings.push({ element: el, property: hit.prop, token: a, from: src })
-        continue
+        return
       }
       if (screen) {   // a screen's structure reads a Global step, no component token
         report.bindings.push({ element: el, screen: true, property: hit.prop, token: a, from: src })
-        continue
+        return
       }
-      if (sample.rawSize && !sample.size) {   // off-scale size key (icon …) — bind, don't pollute medium
-        report.bindings.push({ element: el, property: hit.prop, token: a, sizeKey: sample.rawSize, from: src })
-        continue
+      for (const at of attrs) {
+        if (at.rawSize && !at.size) {   // off-scale size key (icon …) — bind, don't pollute medium
+          report.bindings.push({ element: el, property: hit.prop, token: a, sizeKey: at.rawSize, from: src })
+          continue
+        }
+        put(`component.${el}.${dimId}`, 'dimension', at.size || 'medium', a, src)
       }
-      const sizeMode = sample.size || 'medium'
-      put(`component.${el}.${dimId}`, 'dimension', sizeMode, a, src)
-      continue
+      return
     }
 
     if (GLOBAL_BIND.has(hit.prop)) {
@@ -956,7 +1032,7 @@ function build(inventory, compiled, resolver) {
         if (/^[\d.]+m?s$/.test(v)) b.token = `{${putGlobal(`global.motion.duration.${v.replace('.', '-')}`, 'duration', v, src)}}`
       } else b.value = String(r.value ?? hit.value).slice(0, 120)
       report.bindings.push(b)
-      continue
+      return
     }
 
     if (!UNMAPPED_OK.has(hit.prop))

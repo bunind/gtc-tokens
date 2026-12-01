@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Write a GTC token tree as one browser-ready tokens.css.
+
+Every token becomes a CSS variable named by its path (theme.button.surface → --theme-button-surface);
+an alias becomes var(). Defaults go in :root. Modes become override blocks:
+  a mode on a Global token is a brand      → :root[data-brand="ocean"]
+  a theme mode (dark, high-contrast …)     → :root[data-theme="dark"], :root.dark
+  a size mode on a Component token         → [data-component="button"][data-size="small"]
+Set data-brand / data-theme on the root element: Theme variables are computed where they are declared.
+
+Run: python3 css.py [token-root] [out.css]   (defaults: this script's folder, <root>/tokens.css)
+     python3 css.py --selftest"""
+import json, re, sys, pathlib
+
+REF = re.compile(r"^\{([^}]+)\}$")
+SIZE_MODES = {"2xsmall", "xsmall", "small", "medium", "large", "xlarge", "2xlarge"}
+DEFAULT_MODES = {"light", "medium"}
+
+def load(root):
+    merged = {}
+    for f in sorted(root.glob("*/**/*.json")):
+        def merge(dst, src):
+            for k, v in src.items():
+                if isinstance(v, dict) and isinstance(dst.get(k), dict): merge(dst[k], v)
+                else: dst[k] = v
+        merge(merged, json.loads(f.read_text()))
+    return merged
+
+def tokens(node, path=()):
+    if isinstance(node, dict) and "$value" in node:
+        yield ".".join(path), node
+    elif isinstance(node, dict):
+        for k, v in node.items():
+            if not k.startswith("$"): yield from tokens(v, path + (k,))
+
+def var(path):
+    return "--" + re.sub(r"[^a-z0-9-]+", "-", path.lower().replace(".", "-")).strip("-")
+
+def render(t, v, warn, at):
+    if isinstance(v, str):
+        m = REF.match(v)
+        return f"var({var(m.group(1))})" if m else v
+    if isinstance(v, bool): return str(v).lower()
+    if isinstance(v, (int, float)):
+        n = f"{round(v, 4):g}"
+        return n if t in ("number", "fontWeight") else f"{n}px"
+    if t == "cubicBezier" and isinstance(v, list):
+        return f"cubic-bezier({', '.join(render('number', x, warn, at) for x in v)})"
+    if t == "fontFamily" and isinstance(v, list):
+        return ", ".join(x if re.fullmatch(r"[\w-]+", x) else json.dumps(x) for x in v)
+    if t == "shadow":
+        layers = v if isinstance(v, list) else [v]
+        return ", ".join(" ".join(["inset"] * bool(s.get("inset")) + [render("dimension", s.get(k, "0px"), warn, at)
+                         for k in ("offsetX", "offsetY", "blur", "spread")] + [render("color", s.get("color", "transparent"), warn, at)])
+                         for s in layers)
+    warn(f"{at}: no CSS form for {t} {json.dumps(v)[:60]}; written as-is")
+    return json.dumps(v)
+
+def emit(root, warn=lambda m: print("warning: " + m, file=sys.stderr)):
+    data = load(root)
+    rootdecls, blocks = {}, {}
+    for path, n in (t for k, v in data.items() for t in tokens(v, (k,))):
+        t, name = n.get("$type", ""), var(path)
+        rootdecls[name] = render(t, n["$value"], warn, path)
+        group, element = path.split(".")[0], path.split(".")[1] if "." in path else ""
+        for mode, mv in n.get("$extensions", {}).get("mode", {}).items():
+            if mode in DEFAULT_MODES or mv == n["$value"]: continue
+            if group == "global": sel, order = f':root[data-brand="{mode}"]', 1
+            elif mode in SIZE_MODES: sel, order = f'[data-component="{element}"][data-size="{mode}"]', 3
+            else: sel, order = f':root[data-theme="{mode}"], :root.{mode}', 2
+            blocks.setdefault((order, sel), {})[name] = render(t, mv, warn, f"{path}@{mode}")
+    out = ["/* Generated from the GTC token tree by css.py — do not edit; change the tokens and rerun. */", ""]
+    for sel, decls in [((0, ":root"), rootdecls)] + sorted(blocks.items()):
+        out += [f"{sel[1]} {{"] + [f"  {k}: {v};" for k, v in sorted(decls.items())] + ["}", ""]
+    return "\n".join(out)
+
+def selftest():
+    import tempfile, shutil
+    here = pathlib.Path(__file__).parent
+    with tempfile.TemporaryDirectory() as d:
+        root = pathlib.Path(d)
+        for g in ("global", "theme", "component"): shutil.copytree(here / "template" / g if (here / "template").exists() else here / g, root / g)
+        color = root / "global/color/color.json"
+        c = json.loads(color.read_text()); c["global"]["color"]["brand"]["3"]["$extensions"] = {"mode": {"ocean": "#0e7490"}}
+        color.write_text(json.dumps(c))
+        warns = []
+        css = emit(root, warns.append)
+    assert not warns, warns
+    assert '--theme-surface-page: var(--global-color-base-1);' in css, "theme default not in :root"
+    assert ':root[data-theme="dark"], :root.dark {' in css and '--theme-surface-page: var(--global-color-base-10);' in css, "dark block"
+    assert ':root[data-brand="ocean"] {\n  --global-color-brand-3: #0e7490;\n}' in css, "brand block"
+    assert '[data-component="button"][data-size="small"] {' in css, "size block"
+    assert 'cubic-bezier(0, 0, 1, 1)' in css and '0px 1px 2px 0px #0000001a' in css, "composite values"
+    print("selftest OK")
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--selftest"]: selftest(); sys.exit()
+    root = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path(__file__).parent
+    out = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else root / "tokens.css"
+    out.write_text(emit(root))
+    print(f"wrote {out}")
