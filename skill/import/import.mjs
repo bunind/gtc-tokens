@@ -803,7 +803,6 @@ const UNMAPPED_OK = new Set(['display', 'position', 'overflow', 'overflow-x', 'o
   'caption-side', 'grid-auto-rows', 'grid-auto-columns', 'grid-auto-flow',
   'contain-intrinsic-size', 'content-visibility', 'counter-increment', 'counter-reset',
   'border-block-style', 'border-inline-style', 'box-shadow', 'backdrop-filter'])
-const WEIGHT_ROLE = { 100: 'thin', 200: 'extralight', 300: 'light', 400: 'regular', 500: 'medium', 600: 'semibold', 700: 'bold', 800: 'extrabold', 900: 'black' }
 
 function build(inventory, compiled, resolver) {
   const { resolve, chase } = resolver
@@ -1063,7 +1062,7 @@ function build(inventory, compiled, resolver) {
       if (r.gtc) b.token = `{${r.gtc.path}}`
       else if (hit.prop === 'font-weight') {
         const n = parseInt(r.value ?? hit.value, 10)
-        if (!isNaN(n)) b.token = `{${putGlobal(`global.typography.font-weight.${WEIGHT_ROLE[n] || n}`, 'fontWeight', n, src)}}`
+        if (!isNaN(n)) b.token = `{${putGlobal(`global.typography.font-weight.${n}`, 'fontWeight', n, src)}}`
       } else if (hit.prop === 'opacity') {
         const n = parseFloat(r.value ?? hit.value)
         if (!isNaN(n)) b.token = `{${globalOpacity(Math.round((n > 1 ? n / 100 : n) * 100), src)}}`
@@ -1094,7 +1093,7 @@ function build(inventory, compiled, resolver) {
         if (key && curve?.length === 4 && !curve.some(isNaN)) b.token = named(`global.motion.easing.${key}`, 'cubicBezier', curve)
         else b.value = raw.slice(0, 120)
       } else if (hit.prop === '--shadow') {
-        // keyed by the codebase's own step (shadow-sm → global.effects.shadow.sm); an arbitrary shadow stays a value
+        // keyed by the codebase's own step for now (shadow-sm), renumbered to elevation steps 1 … N below; an arbitrary shadow stays a value
         const key = hit.cls.split(':').pop().replace(/^shadow-?/, '') || 'default'
         const layers = parseShadow(deep(hit.value, hit.mode)?.raw ?? hit.value)
         if (layers && /^[\w-]+$/.test(key)) b.token = named(`global.effects.shadow.${key}`, 'shadow', layers)
@@ -1163,18 +1162,29 @@ function build(inventory, compiled, resolver) {
     }
   }
 
-  // custom colours: hex keys → ordered steps custom.1 … N, light → dark (a step in order, never the value)
+  // a Global last level that can't be the value is a step in order, never the value or its name:
+  // custom colours light → dark (custom.1 … N), shadows and blurs low → high (shadow.1 … N, the article's shadow.1)
+  const renumber = (prefix, rank) => {
+    const keyed = [...tokens.keys()].filter(p => p.startsWith(prefix) && !p.slice(prefix.length).includes('.'))
+      .sort((a, b) => rank(a) - rank(b))
+    const to = new Map(keyed.map((p, i) => [p, prefix + (i + 1)]))
+    if ([...to].every(([a, b]) => a === b)) return
+    const re = new RegExp(prefix.replace(/\./g, '\\.') + '[\\w-]+', 'g')
+    const swap = v => typeof v === 'string' ? v.replace(re, m => to.get(m) ?? m) : v
+    const moved = new Map([...to].map(([from]) => [from, tokens.get(from)]))
+    for (const from of to.keys()) tokens.delete(from)
+    for (const [from, dest] of to) tokens.set(dest, moved.get(from))
+    for (const t of tokens.values()) for (const [m, v] of t.modes) t.modes.set(m, swap(v))
+    for (const [k, v] of Object.entries(report)) if (Array.isArray(v)) report[k] = JSON.parse(swap(JSON.stringify(v)))
+  }
   {
     const lum = h => [1, 3, 5].reduce((s, i, k) => s + [0.2126, 0.7152, 0.0722][k] * parseInt(h.slice(i, i + 2), 16), 0)
-    const hexKeyed = [...tokens.keys()].filter(p => /^global\.color\.custom\.[0-9a-f]{6,8}$/.test(p))
-      .sort((a, b) => lum('#' + b.split('.').pop()) - lum('#' + a.split('.').pop()))
-    const to = new Map(hexKeyed.map((p, i) => [p, 'global.color.custom.' + (i + 1)]))
-    if (to.size) {
-      const swap = v => typeof v === 'string' ? v.replace(/global\.color\.custom\.[0-9a-f]{6,8}\b/g, m => to.get(m) ?? m) : v
-      for (const [from, dest] of to) { tokens.set(dest, tokens.get(from)); tokens.delete(from) }
-      for (const t of tokens.values()) for (const [m, v] of t.modes) t.modes.set(m, swap(v))
-      for (const [k, v] of Object.entries(report)) if (Array.isArray(v)) report[k] = JSON.parse(swap(JSON.stringify(v)))
-    }
+    const light = p => tokens.get(p).modes.get('light')
+    renumber('global.color.custom.', p => -lum(String(light(p))))
+    // elevation: the deepest layer's offsetY + blur
+    const lift = p => Math.max(0, ...[light(p)].flat().map(l => (parseFloat(l?.offsetY) || 0) + (parseFloat(l?.blur) || 0)))
+    renumber('global.effects.shadow.', lift)
+    renumber('global.effects.blur.', p => parseFloat(light(p)) || 0)
   }
 
   // a token nested under another token is invisible to DTCG walkers — give the

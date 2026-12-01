@@ -11,19 +11,19 @@
         "30": {"$type": "dimension", "$value": {"value": 30, "unit": "px"}}
       },
       "line-height": {
-        "title": {"$type": "number", "$value": 1.1},
-        "text": {"$type": "number", "$value": 1.2},
-        "label": {"$type": "number", "$value": 1.75}
+        "1-1": {"$type": "number", "$value": 1.1},
+        "1-2": {"$type": "number", "$value": 1.2},
+        "1-75": {"$type": "number", "$value": 1.75}
       },
       "font-weight": {
-        "regular": {"$type": "fontWeight", "$value": 400},
-        "medium": {"$type": "fontWeight", "$value": 500},
-        "bold": {"$type": "fontWeight", "$value": 700}
+        "400": {"$type": "fontWeight", "$value": 400},
+        "500": {"$type": "fontWeight", "$value": 500},
+        "700": {"$type": "fontWeight", "$value": 700}
       },
       "letter-spacing": {
-        "title": {"$type": "dimension", "$value": {"value": -0.2, "unit": "px"}},
-        "text": {"$type": "dimension", "$value": {"value": 0, "unit": "px"}},
-        "label": {"$type": "dimension", "$value": {"value": 0.4, "unit": "px"}}
+        "-0-2": {"$type": "dimension", "$value": {"value": -0.2, "unit": "px"}},
+        "0": {"$type": "dimension", "$value": {"value": 0, "unit": "px"}},
+        "0-4": {"$type": "dimension", "$value": {"value": 0.4, "unit": "px"}}
       },
       "font-family": {
         "sans": {"$type": "fontFamily", "$value": ["Inter", "sans-serif"]},

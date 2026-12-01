@@ -8,9 +8,9 @@
         "ease-in-out": {"$type": "cubicBezier", "$value": [0.42, 0, 0.58, 1]}
       },
       "duration": {
-        "fast": {"$type": "duration", "$value": {"value": 100, "unit": "ms"}},
-        "normal": {"$type": "duration", "$value": {"value": 200, "unit": "ms"}},
-        "slow": {"$type": "duration", "$value": {"value": 300, "unit": "ms"}}
+        "100": {"$type": "duration", "$value": {"value": 100, "unit": "ms"}},
+        "200": {"$type": "duration", "$value": {"value": 200, "unit": "ms"}},
+        "300": {"$type": "duration", "$value": {"value": 300, "unit": "ms"}}
       }
     }
   }
