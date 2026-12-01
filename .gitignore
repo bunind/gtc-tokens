@@ -2,7 +2,3 @@
 __pycache__/
 *.pyc
 node_modules/
-
-# local experiments, not part of the published skill
-/lithos/
-/mvp/
