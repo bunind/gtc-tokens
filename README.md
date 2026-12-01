@@ -34,21 +34,21 @@ ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
 - The import's report lists unreachable classes and raw, off-scale and near-duplicate values.
 - `:sync` shows the diff and writes the files.
 
-Tailwind v3 is not supported. Upgrade to v4 first.
+Tailwind v3 is not supported, so upgrade to v4 first.
 
-The importer installs nothing. It uses `typescript`, `postcss` and `@tailwindcss/node` from your repo. If one is missing, pass `--deps <dir>`.
-
-🗒 Note: a TypeScript 7 repo needs `--deps <dir with typescript@6>`.
+The importer uses `typescript`, `postcss` and `@tailwindcss/node` from your repo. If one is missing, pass `--deps <dir>`. A TypeScript 7 repo needs a `--deps` dir with `typescript@6`.
 
 ## Using the tokens in code
 
-`python3 css.py` (copied into every project `:new` creates, and rerun by the skill after each change) writes `tokens.css`: one CSS variable per token, aliases as `var()`. Link it once and read the variables:
+`python3 css.py` writes `tokens.css` with one CSS variable per token and aliases as `var()`. Every `:new` project gets a copy, and the skill reruns it after each change. It needs Python 3 only, no dependencies. Link the file once:
 
 ```css
 .button { background: var(--theme-button-primary-surface); height: var(--component-button-size); }
 ```
 
-Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`; `data-component="button" data-size="small"` on a component's own element. Python 3 only, no dependencies. Token files follow the DTCG Format Module 2025.10 (`{ "value": 16, "unit": "px" }`, colour objects, modes under `$extensions["com.buninux.mode"]`); `python3 skill/migrate.py <token-root>` rewrites a set written in the older string notation. Figma variables come in through [tokens-sync](https://github.com/bunind/tokens-sync), whose export `:sync` reads.
+Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`, `data-component="button" data-size="small"` on the component's own element.
+
+Token files follow the DTCG Format Module 2025.10. For a set in the older string notation, run `python3 skill/migrate.py <token-root>`. Figma variables come in through [tokens-sync](https://github.com/bunind/tokens-sync), and `:sync` reads its export.
 
 ## What's here
 
@@ -64,7 +64,7 @@ Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-br
 
 - **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Run `python3 validate.py` to check it against the GTC model and `python3 css.py` to write `tokens.css`.
 
-- **`README.md`**: the GTC rulebook, written for AI agents. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or editing a token.
+- **`template/README.md`**: the GTC rulebook, written for AI agents. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or editing a token.
 
 - **`.github/workflows/check.yml`**: CI for maintainers. On every push it confirms the skill's bundled copy of the template hasn't drifted from `template/`, that both token sets still pass `validate.py`, that `css.py` still writes every mode block, and that the `:import` extractor still produces a valid tree from its fixture.
 
