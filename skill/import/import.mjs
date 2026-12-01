@@ -1133,7 +1133,7 @@ function build(inventory, compiled, resolver) {
   }
 
   // a structural value with a dark variant: component.x.p → theme.x.p [light / dark] → global.
-  // ponytail: only an unsized token with a light value is routed; a dark value on a sized token, or with
+  // Limit: only an unsized token with a light value is routed; a dark value on a sized token, or with
   // no light counterpart, is listed in darkOnlyDimensions (a token holds one kind of mode)
   report.routedThroughTheme = []
   report.darkOnlyDimensions = []
