@@ -3,7 +3,7 @@
  * /gtc-tokens:import — extract a GTC token set from a Tailwind v4 (+ shadcn) repo.
  *
  * Usage: node import.mjs --repo <path> [--css <entry.css>] [--out <dir>] [--only <subdir>]
- *                        [--deps <dir>] [--json]
+ *                        [--ui <path,...>] [--screen <path,...>] [--deps <dir>] [--json]
  *
  * --deps (alias --ts): a dir whose node_modules supplies what the repo lacks —
  * a classic-API typescript (TS 7 repos), or postcss / @tailwindcss/node.
