@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The one check (:import §7) — shadcn's own button.tsx + a globals.css with
+// :import fixture check — shadcn's own button.tsx + a globals.css with
 // @theme and .dark. Fails exactly when the router breaks.
 // Usage: node check.mjs <deps-repo>   (any Tailwind v4 repo whose node_modules
 // supply typescript/postcss/@tailwindcss/node; or set $GTC_DEPS)
@@ -68,7 +68,7 @@ try {
   }
 
   // 5 — ring colors captured: button's focus-visible:ring-ring/50 must surface
-  // as a --ring-color binding (regression for the --tw-ring-color blind spot)
+  // as a --ring-color binding (Tailwind writes ring colours to --tw-ring-color)
   const rep = JSON.parse(fs.readFileSync(path.join(out, '_import-report.json'), 'utf8'))
   assert.ok(rep.bindings.some(b => b.property === '--ring-color' && b.state === 'focus'),
     'no focus --ring-color binding in report — ring capture regressed')
@@ -76,8 +76,8 @@ try {
   // 6 — validate.py exits 0 on the emitted tree
   execFileSync('python3', [path.join(HERE, '..', 'validate.py'), out], { stdio: ['ignore', 'pipe', 'inherit'] })
 
-  // 7 — entry at a non-candidate path (walkFiles fallback; once a TDZ crash) with the shadcn
-  // vars in an @imported file (once missed: shadcn detected from the entry text only)
+  // 7 — CSS entry at a path the importer does not know (found by scanning for @import "tailwindcss"),
+  // with the shadcn vars in an @imported file: shadcn is still detected
   const [head, ...vars] = globalsCss.split('\n')
   const split = importRepo({ 'src/css/main.css': head + '\n@import "./theme.css";\n', 'src/css/theme.css': vars.join('\n') })
   assert.ok(split.counts.shadcn, 'shadcn not detected when the vars live in an @imported file')
@@ -90,7 +90,27 @@ try {
     'node_modules/.pnpm/node_modules': 'node_modules',
   })
 
-  console.log(`check OK — ${Object.keys(tokens).length} fixture tokens, all eight assertions hold`)
+  // 9 — Elements come from how a file is used, never from its folder. A card under app/ that forwards
+  // props is a component and its CardTitle a level under it; a page under components/ that nobody
+  // reuses is a screen: no component.* or theme.* tokens of its own, its colour listed for a Theme role
+  const kinds = importRepo({ 'app/globals.css': globalsCss,
+    'app/card.tsx': "export function Card({ className, ...props }) { return <div className={className + ' rounded-xl'} {...props} /> }\n" +
+      "export function CardTitle({ className, ...props }) { return <div className={className + ' rounded-sm'} {...props} /> }\n",
+    'components/login-page.tsx': "export default function LoginPage() { return <main className='rounded-lg bg-sky-500'>Sign in</main> }\n" })
+  const kt = {}; const ktree = {}
+  const walk2 = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk2(p); else if (e.name.endsWith('.json') && !e.name.startsWith('_')) merge(ktree, JSON.parse(fs.readFileSync(p, 'utf8'))) } }
+  walk2(kinds.out)
+  const flat2 = (node, pre) => { if (node && typeof node === 'object') { if ('$value' in node) { kt[pre] = node; return } for (const [kk, v] of Object.entries(node)) if (!kk.startsWith('$')) flat2(v, pre ? pre + '.' + kk : kk) } }
+  flat2(ktree, '')
+  assert.ok(kt['component.card.radius'], 'component.card.radius missing: a card under app/ was not read as a component')
+  assert.ok(kt['component.card.title.radius'], 'component.card.title.radius missing: a part is a level under its component')
+  assert.ok(!Object.keys(kt).some(n => n.includes('card-title')), 'compound Element card-title emitted')
+  assert.ok(!Object.keys(kt).some(n => n.includes('login-page')), 'a screen got tokens of its own')
+  const krep = JSON.parse(fs.readFileSync(path.join(kinds.out, '_import-report.json'), 'utf8'))
+  assert.ok(krep.screenColors.some(c => c.element === 'login-page' && c.class === 'bg-sky-500'), 'screen colour not listed for a Theme role')
+  assert.ok(krep.bindings.some(b => b.element === 'login-page' && b.screen && /^\{global\.radius\./.test(b.token)), 'screen radius does not read a Global step')
+
+  console.log(`check OK — ${Object.keys(tokens).length} fixture tokens, all nine assertions hold`)
 } finally {
   for (const t of tmps) fs.rmSync(t, { recursive: true, force: true })
 }

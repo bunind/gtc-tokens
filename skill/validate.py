@@ -64,7 +64,7 @@ def main():
                 errors.append(f"dangling ref: {name} -> {{{r}}}")
             elif name.startswith("global."):
                 errors.append(f"global aliases out (forbidden): {name} -> {{{r}}}")
-    # ponytail: raws also holds global $values (raw by design); filter them out here rather than branch in walk()
+    # Limit: raws also holds global $values (raw by design); filter them out here rather than branch in walk()
     for name, vals in raws.items():
         if not name.startswith("global."):
             for v in vals:
