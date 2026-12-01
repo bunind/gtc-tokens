@@ -27,9 +27,17 @@ ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
 
 ## Importing from code
 
-`:import` extracts a GTC token set out of an existing **Tailwind v4** repo (shadcn included). It reads the component sources for their class inventory, compiles Tailwind against those classes, routes results into `global/`, `theme/` and `component/`, names each token by design role (a part is a level under its component, `component.card.title`; a screen gets no tokens of its own, read from how files are used, not from folder names), and emits a DTCG tree plus a report naming issues: unreachable classes, off-scale values, raw literals, near-duplicates. `:import` hands the tree to `:sync`, which owns the diff and the write.
+`:import` can extract GTC tokens from Tailwind v4 and shadcn-styled repos.
 
-Tailwind v3 is not supported: a repo without `@theme` is told to upgrade first. The extractor installs nothing — `typescript`, `postcss` and `@tailwindcss/node` are resolved out of the repo being imported (pnpm's `node_modules/.pnpm/node_modules` included). When the repo cannot supply one, pass `--deps <dir>`, a directory whose `node_modules` holds it. The usual case: the class scan needs TypeScript's classic compiler API, which the TypeScript 7 native port dropped, so a TS 7 repo is imported with `--deps <dir holding typescript@6>` and keeps its own dependencies untouched.
+- Extracted tokens are named by design role, with parts sitting under the component level, e.g. `component.card.title`.
+- The import's report lists unreachable classes and raw, off-scale and near-duplicate values.
+- `:sync` shows the diff and writes the files.
+
+Tailwind v3 is not supported. Upgrade to v4 first.
+
+The importer installs nothing. It uses `typescript`, `postcss` and `@tailwindcss/node` from your repo. If one is missing, pass `--deps <dir>`.
+
+🗒 Note: a TypeScript 7 repo needs `--deps <dir with typescript@6>`.
 
 ## Using the tokens in code
 
