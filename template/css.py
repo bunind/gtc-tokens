@@ -18,7 +18,7 @@ DEFAULT_MODES = {"light", "medium"}
 
 def load(root):
     merged = {}
-    for f in sorted(root.glob("*/**/*.json")):
+    for f in sorted([*root.glob("*/**/*.json"), *root.glob("tokens.json"), *root.glob("*.tokens.json")]):
         def merge(dst, src):
             for k, v in src.items():
                 if isinstance(v, dict) and isinstance(dst.get(k), dict): merge(dst[k], v)

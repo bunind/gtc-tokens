@@ -76,6 +76,18 @@ try {
   assert.ok(rep.bindings.some(b => b.property === '--ring-color' && b.state === 'focus'),
     'no focus --ring-color binding in report — ring capture regressed')
 
+  // 5b — a component never reads Global directly: font-medium comes in as a Component token
+  assert.match(tokens['component.button.font-weight']?.$value ?? '', /^\{global\.typography\.font-weight\./, 'component.button.font-weight missing')
+  assert.ok(!rep.bindings.some(b => b.property === 'font-weight' && /^\{global\./.test(b.token ?? '')), 'font-weight still bound straight to Global')
+
+  // 5c — nothing a component uses is left bound straight to Global: the off-scale `icon` size key is a
+  // variant level, shadow-xs is a Global step behind a Theme token, the default easing a Component token
+  assert.ok(tokens['component.button.icon.size'], 'component.button.icon.size missing: the icon size key was not read as a variant')
+  assert.strictEqual(tokens['theme.button.primary.shadow']?.$value, '{global.effects.shadow.xs}', 'shadow-xs did not come in as theme.button.primary.shadow')
+  assert.strictEqual(tokens['component.button.easing']?.$type, 'cubicBezier', 'component.button.easing missing')
+  const direct = rep.bindings.filter(b => !b.screen && /^\{global\./.test(b.token ?? ''))
+  assert.deepStrictEqual(direct, [], `component bound straight to Global: ${JSON.stringify(direct[0])}`)
+
   // 6 — validate.py exits 0 on the emitted tree
   execFileSync('python3', [path.join(HERE, '..', 'validate.py'), out], { stdio: ['ignore', 'pipe', 'inherit'] })
 
@@ -107,6 +119,12 @@ try {
   assert.ok(!Object.keys(kt).some(n => n.includes('login-page')), 'a screen got tokens of its own')
   const krep = JSON.parse(fs.readFileSync(path.join(kinds.out, '_import-report.json'), 'utf8'))
   assert.ok(krep.screenColors.some(c => c.element === 'login-page' && c.class === 'bg-sky-500'), 'screen colour not listed for a Theme role')
+  // a structural value with a dark variant routes through Theme: component → theme [light / dark] → global
+  const dk = importRepo({ 'app/globals.css': globalsCss,
+    'ui/tag.tsx': "export function Tag(props) { return <span className='font-medium dark:font-light' {...props} /> }\n" })
+  const dt = readTokens(dk.out)
+  assert.strictEqual(dt['component.tag.font-weight']?.$value, '{theme.tag.font-weight}', 'dark font-weight was not routed through Theme')
+  assert.ok(dt['theme.tag.font-weight']?.$extensions?.mode?.dark, 'theme.tag.font-weight lacks a dark mode')
   assert.ok(krep.bindings.some(b => b.element === 'login-page' && b.screen && /^\{global\.radius\./.test(b.token)), 'screen radius does not read a Global step')
 
   // 10 — classes picked from a plain object map (`sizes[size]`, `variants[variant]`) come through
@@ -138,7 +156,7 @@ try {
   const names = orep.elements.map(e => e.element).sort()
   assert.deepStrictEqual(names, ['button', 'data-table.pagination', 'data-table.toolbar', 'drawer', 'drawer.row'], `part owners: ${names}`)
 
-  console.log(`check OK — ${Object.keys(tokens).length} fixture tokens, all twelve assertions hold`)
+  console.log(`check OK — ${Object.keys(tokens).length} fixture tokens, all assertions hold`)
 } finally {
   for (const t of tmps) fs.rmSync(t, { recursive: true, force: true })
 }

@@ -567,6 +567,10 @@ function walkCss(css, candidateSet) {
       for (const [p, v] of decls) {
         // ring color rides a Tailwind-private var — surface it as --ring-color (COLOR_ID)
         if (p === '--tw-ring-color') { hits.push({ cls: target.cls, prop: '--ring-color', value: v, mode, state }); continue }
+        // shadow and backdrop blur ride private vars too; the box-shadow / backdrop-filter declarations are var plumbing
+        if (p === '--tw-shadow') { hits.push({ cls: target.cls, prop: '--shadow', value: v, mode, state }); continue }
+        if (p === '--tw-border-style') { hits.push({ cls: target.cls, prop: 'border-style', value: v, mode, state }); continue }
+        if (p === '--tw-backdrop-blur') { hits.push({ cls: target.cls, prop: '--backdrop-blur', value: v, mode, state }); continue }
         if (p.startsWith('--') || p.startsWith('-webkit-') || p.startsWith('-moz-')) continue
         hits.push({ cls: target.cls, prop: p, value: v, mode, state })
       }
@@ -700,7 +704,7 @@ const SHADCN_BRIDGE = {
   muted: 'theme.surface.muted', 'muted-foreground': 'theme.text.muted',
   accent: 'theme.surface.accent', 'accent-foreground': 'theme.text.accent',
   destructive: 'theme.button.danger.surface', 'destructive-foreground': 'theme.button.danger.text',
-  border: 'theme.border.default', input: 'theme.input.border', ring: 'theme.focus.ring',
+  border: 'theme.border.default', input: 'theme.input.border', ring: 'theme.border.focus',
   'chart-1': 'theme.chart.1', 'chart-2': 'theme.chart.2', 'chart-3': 'theme.chart.3',
   'chart-4': 'theme.chart.4', 'chart-5': 'theme.chart.5',
 }
@@ -743,11 +747,31 @@ const DIM_SCALE = {
   'border-bottom-width': 'global.border', 'border-left-width': 'global.border',
   'border-right-width': 'global.border', 'border-block-width': 'global.border',
   'border-inline-width': 'global.border', 'letter-spacing': 'global.typography.letter-spacing',
+  'line-height': 'global.typography.line-height',
 }
-// properties that bind straight to global.* — no theme/component token
+// properties whose value is a Global step, not a size or a colour
 const GLOBAL_BIND = new Set(['font-weight', 'font-family', 'line-height', 'letter-spacing',
-  'box-shadow', 'opacity', 'z-index', 'transition-duration', 'transition-timing-function',
-  'backdrop-filter', 'border-style'])
+  '--shadow', 'opacity', 'z-index', 'transition-duration', 'transition-timing-function',
+  '--backdrop-blur', 'border-style'])
+// a component never reads Global directly: each of these gets a Component token (structure) or,
+// for opacity, a Theme token (look). font-family is page-wide and inherited, so it mints none.
+// Shadow and blur are looks too (effects), so they go to Theme; motion and typography are structure.
+const MINT = {
+  'font-weight': { id: 'font-weight' }, 'line-height': { id: 'line-height' }, 'letter-spacing': { id: 'letter-spacing' },
+  'z-index': { id: 'z-index' }, 'border-style': { id: 'border-style' }, 'transition-duration': { id: 'duration' }, 'transition-timing-function': { id: 'easing' },
+  opacity: { group: 'theme', id: 'opacity' }, '--shadow': { group: 'theme', id: 'shadow' }, '--backdrop-blur': { group: 'theme', id: 'blur' },
+}
+// "0 1px 2px 0 rgb(0 0 0 / 0.05), …" → DTCG shadow layer(s); null when a layer does not parse
+function parseShadow(v) {
+  const layers = String(v).replace(/var\(\s*--tw-shadow-color\s*,\s*([^()]+(?:\([^()]*\))?)\s*\)/g, '$1').split(/,(?![^(]*\))/).map(l => {
+    const m = /^(inset\s+)?((?:-?[\d.]+(?:px|rem|em)?\s+){2,4})(.+)$/.exec(l.trim())
+    const color = m && cssColorToHex(m[3].trim())
+    if (!color) return null
+    const [offsetX, offsetY, blur = '0px', spread = '0px'] = m[2].trim().split(/\s+/).map(x => fmtNum(toPx(x)) + 'px')
+    return { ...(m[1] ? { inset: true } : {}), color, offsetX, offsetY, blur, spread }
+  })
+  return layers.length && layers.every(Boolean) ? (layers.length === 1 ? layers[0] : layers) : null
+}
 const UNMAPPED_OK = new Set(['display', 'position', 'overflow', 'overflow-x', 'overflow-y',
   'align-items', 'justify-content', 'flex', 'flex-direction', 'flex-shrink', 'flex-grow', 'flex-wrap',
   'text-align', 'white-space', 'pointer-events', 'cursor', 'user-select', 'appearance',
@@ -775,11 +799,24 @@ const UNMAPPED_OK = new Set(['display', 'position', 'overflow', 'overflow-x', 'o
   'scroll-padding-block', 'scroll-padding-inline',
   'caption-side', 'grid-auto-rows', 'grid-auto-columns', 'grid-auto-flow',
   'contain-intrinsic-size', 'content-visibility', 'counter-increment', 'counter-reset',
-  'border-block-style', 'border-inline-style'])
+  'border-block-style', 'border-inline-style', 'box-shadow', 'backdrop-filter'])
 const WEIGHT_ROLE = { 100: 'thin', 200: 'extralight', 300: 'light', 400: 'regular', 500: 'medium', 600: 'semibold', 700: 'bold', 800: 'extrabold', 900: 'black' }
 
 function build(inventory, compiled, resolver) {
-  const { resolve } = resolver
+  const { resolve, chase } = resolver
+  // the first custom property in a value that resolves (var(--tw-ease, var(--default-…)) nests): its name and raw value
+  const deep = (v, mode) => {
+    const names = [...String(v).matchAll(/--([\w-]+)/g)].map(m => m[1]).filter(n => !n.startsWith('tw-'))
+    if (!names.length) return { raw: String(v).trim() }
+    for (const name of names) { const c = chase(name, mode, new Set(), false); if (c.value != null) return { name, raw: c.value } }
+    return null
+  }
+  // a size key off the scale is a variant of its own: icon → component.button.icon.size, icon-sm → the same token, small
+  const sizeSlot = at => {
+    if (!at.rawSize || at.size) return { mode: at.size || 'medium' }
+    const m = /^(.+)-([a-z0-9]+)$/.exec(at.rawSize)
+    return m && SIZE_KEYS[m[2]] ? { variant: kebab(m[1]), mode: SIZE_KEYS[m[2]] } : { variant: kebab(at.rawSize), mode: 'medium' }
+  }
   const tokens = new Map()     // path -> {type, modes: Map, sources: Set, group}
   const report = {
     shadcn: SHADCN, repo: REPO, entry: path.relative(REPO, ENTRY), out: OUT,
@@ -972,9 +1009,6 @@ function build(inventory, compiled, resolver) {
     }
 
     if (dimId) {
-      // dimensions don't theme-switch; dark-scoped dim hits are skipped — collect
-      // them so a dark-only dimension (no light counterpart) still shows as loss
-      if (hit.mode === 'dark') { darkDims.push({ el, dimId, class: hit.cls, property: hit.prop, from: src }); return }
       // a screen's widths and heights are layout (max-w-5xl), not spacing: keep the value, mint no step
       if (screen && /(^|-)(width|height)$/.test(hit.prop)) {
         report.bindings.push({ element: el, screen: true, property: hit.prop, value: String(r.value ?? hit.value), from: src })
@@ -1000,18 +1034,21 @@ function build(inventory, compiled, resolver) {
         report.bindings.push({ element: el, screen: true, property: hit.prop, token: a, from: src })
         return
       }
+      // a dimension that switches on the theme is routed through Theme below (the article's font-weight case)
+      if (hit.mode === 'dark') {
+        darkDims.push({ el, id: dimId, alias: a, sized: attrs.some(at => at.size || at.rawSize), class: hit.cls, property: hit.prop, from: src })
+        return
+      }
       for (const at of attrs) {
-        if (at.rawSize && !at.size) {   // off-scale size key (icon …) — bind, don't pollute medium
-          report.bindings.push({ element: el, property: hit.prop, token: a, sizeKey: at.rawSize, from: src })
-          continue
-        }
-        put(`component.${el}.${dimId}`, 'dimension', at.size || 'medium', a, src)
+        const s = sizeSlot(at)
+        put(['component', el, s.variant, dimId].filter(Boolean).join('.'), 'dimension', s.mode, a, src)
       }
       return
     }
 
     if (GLOBAL_BIND.has(hit.prop)) {
       const b = { element: el, property: hit.prop, state: hit.state, from: src }
+      const named = (p, type, value) => { if (!tokens.has(p)) put(p, type, 'light', value, src); return `{${p}}` }
       if (r.gtc) b.token = `{${r.gtc.path}}`
       else if (hit.prop === 'font-weight') {
         const n = parseInt(r.value ?? hit.value, 10)
@@ -1022,15 +1059,61 @@ function build(inventory, compiled, resolver) {
       } else if (hit.prop === 'font-size' || hit.prop === 'letter-spacing') {
         if (rawPx != null) b.token = `{${globalDim(hit.prop, rawPx, src)}}`
       } else if (hit.prop === 'line-height') {
-        if (rawPx != null) b.token = `{${globalDim('line-height', rawPx, src)}}`
-        else b.value = r.value ?? hit.value
+        // 1.25 and calc(1.25 / 0.875) are ratios (number); 20px, 1.5rem and spacing-based values are lengths
+        const raw = deep(hit.value, hit.mode)?.raw
+        const rr = raw != null ? resolve(raw, hit.mode) : null
+        const n = rr && (rr.calcPx ?? (/^-?[\d.]+(px|rem|em)?$/.test(rr.value ?? '') ? toPx(rr.value) : null))
+        if (n == null) b.value = String(r.value ?? hit.value).slice(0, 120)
+        else if (/px|rem|em|var\(/.test(raw)) b.token = `{${globalDim('line-height', n, src)}}`
+        else b.token = `{${putGlobal(`global.typography.line-height.${fmtNum(n).replace('.', '-')}`, 'number', +fmtNum(n), src)}}`
       } else if (hit.prop === 'z-index') {
         const n = parseInt(r.value ?? hit.value, 10)
         if (!isNaN(n)) b.token = `{${putGlobal(`global.z-index.${n}`, 'number', n, src)}}`
       } else if (hit.prop === 'transition-duration') {
         const v = String(r.value ?? hit.value)
-        if (/^[\d.]+m?s$/.test(v)) b.token = `{${putGlobal(`global.motion.duration.${v.replace('.', '-')}`, 'duration', v, src)}}`
+        // factual key in ms: 150ms and 0.15s are one step, global.motion.duration.150
+        const ms = fmtNum(parseFloat(v) * (v.endsWith('ms') ? 1 : 1000))
+        if (/^[\d.]+m?s$/.test(v)) b.token = `{${putGlobal(`global.motion.duration.${ms.replace('.', '-')}`, 'duration', `${ms}ms`, src)}}`
+      } else if (hit.prop === 'transition-timing-function') {
+        // the key is the codebase's own name (--ease-in, the default curve); a nameless curve stays a value
+        const d = deep(hit.value, hit.mode), raw = d?.raw ?? ''
+        const m = /^cubic-bezier\(([^)]+)\)$/.exec(raw)
+        const curve = raw === 'linear' ? [0, 0, 1, 1] : m ? m[1].split(',').map(Number) : null
+        const key = raw === 'linear' ? 'linear' : /^ease-/.test(d?.name ?? '') ? d.name : d?.name === 'default-transition-timing-function' ? 'default' : null
+        if (key && curve?.length === 4 && !curve.some(isNaN)) b.token = named(`global.motion.easing.${key}`, 'cubicBezier', curve)
+        else b.value = raw.slice(0, 120)
+      } else if (hit.prop === '--shadow') {
+        // keyed by the codebase's own step (shadow-sm → global.effects.shadow.sm); an arbitrary shadow stays a value
+        const key = hit.cls.split(':').pop().replace(/^shadow-?/, '') || 'default'
+        const layers = parseShadow(deep(hit.value, hit.mode)?.raw ?? hit.value)
+        if (layers && /^[\w-]+$/.test(key)) b.token = named(`global.effects.shadow.${key}`, 'shadow', layers)
+        else b.value = String(hit.value).slice(0, 120)
+      } else if (hit.prop === '--backdrop-blur') {
+        const m = /^blur\((.+)\)$/.exec(String(hit.value).trim()), d = m && deep(m[1], hit.mode), px = d ? toPx(d.raw) : null
+        if (px != null) b.token = `{${putGlobal(`global.effects.blur.${d.name?.replace(/^blur-?/, '') || fmtNum(px).replace('.', '-')}`, 'dimension', `${fmtNum(px)}px`, src)}}`
+        else b.value = String(hit.value).slice(0, 120)
+      } else if (hit.prop === 'border-style') {
+        // `border` leaves the style to --tw-border-style, whose initial value is solid
+        const kw = /^var\(\s*--tw-border-style\s*\)$/.test(String(hit.value).trim()) ? 'solid' : String(r.value ?? hit.value).trim()
+        if (/^(solid|dashed|dotted|double)$/.test(kw)) b.token = `{${putGlobal(`global.border.style.${kw}`, 'strokeStyle', kw, src)}}`
+        else b.value = kw.slice(0, 120)
       } else b.value = String(r.value ?? hit.value).slice(0, 120)
+      const mint = MINT[hit.prop]
+      if (mint && b.token && /^\{global\./.test(b.token) && !screen && el && el !== 'shared') {
+        const g = b.token, type = tokens.get(g.slice(1, -1))?.type
+        const name = (group, mid) => [group, el, mid, mint.id, hit.state].filter(Boolean).join('.')
+        if (mint.group) {   // a look: one Theme token per variant, light / dark as the code has it
+          for (const cl of classifiers) { put(name('theme', cl), type, hit.mode, g, src); b.token = `{${name('theme', cl)}}` }
+        } else if (hit.mode === 'dark') {   // structure that switches on the theme: routed through Theme below
+          const id = [mint.id, hit.state].filter(Boolean).join('.')
+          darkDims.push({ el, id, alias: g, sized: attrs.some(at => at.size || at.rawSize), class: hit.cls, property: hit.prop, from: src })
+          b.token = `{component.${el}.${id}}`
+        } else for (const at of attrs) {
+          const s = sizeSlot(at)
+          put(name('component', s.variant), type, s.mode, g, src); b.token = `{${name('component', s.variant)}}`
+        }
+        if (b.token !== g) b.via = g
+      }
       report.bindings.push(b)
       return
     }
@@ -1039,10 +1122,24 @@ function build(inventory, compiled, resolver) {
       report.unmappable.push({ class: hit.cls, property: hit.prop, value: String(hit.value).slice(0, 120), from: src })
   }
 
-  // dark-only dimensions: skipped above, but if no light counterpart minted the
-  // token, the value exists only in code — surface it instead of losing it
-  report.darkOnlyDimensions = darkDims.filter(d =>
-    !tokens.has(`component.${d.el}.${d.dimId}`) && !tokens.has(`component.${d.el}.${d.dimId}.default`))
+  // a structural value with a dark variant: component.x.p → theme.x.p [light / dark] → global.
+  // ponytail: only an unsized token with a light value is routed; a dark value on a sized token, or with
+  // no light counterpart, is listed in darkOnlyDimensions (a token holds one kind of mode)
+  report.routedThroughTheme = []
+  report.darkOnlyDimensions = []
+  for (const d of darkDims) {
+    const cp = `component.${d.el}.${d.id}`, tp = `theme.${d.el}.${d.id}`, c = tokens.get(cp)
+    if (!c || d.sized || c.modes.size !== 1 || !c.modes.has('medium')) {
+      report.darkOnlyDimensions.push({ el: d.el, dimId: d.id, class: d.class, property: d.property, from: d.from, why: c ? 'sized token' : 'no light value' })
+      continue
+    }
+    if (c.modes.get('medium') !== `{${tp}}`) {
+      put(tp, c.type, 'light', c.modes.get('medium'), d.from)
+      c.modes.set('medium', `{${tp}}`)
+      report.routedThroughTheme.push({ token: cp, through: tp })
+    }
+    put(tp, c.type, 'dark', d.alias, d.from)
+  }
 
   // component tokens with size modes: always three (mirror medium, say so)
   for (const [p, t] of tokens) {

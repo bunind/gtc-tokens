@@ -15,6 +15,7 @@ jobs:
         run: |
           python3 template/validate.py
           python3 skill/validate.py skill/template
+          python3 skill/validate.py --selftest
       - name: tokens.css writer check
         run: |
           python3 skill/css.py --selftest

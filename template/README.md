@@ -65,10 +65,10 @@ Every file keeps the full name-path [`global.color…`, `theme.button…`] so al
 
 A mode is a property that tells a token which value to use in a given context. One token holds one value per mode; switch the mode and the element repaints/resizes.
 
-- **Theme modes:** `light`, `dark` [and others when needed, e.g. high-contrast].
+- **Theme modes:** `light`, `dark` [and others when needed: `high-contrast`, or a platform mode — `ios`, `android`].
 - **Component modes:** size modes — `small`, `medium`, `large` [add `xsmall` / `2xlarge` only when a component needs them]. Mode values live under `$extensions.mode` keys, each mapping to a factual global token [e.g. `small → {global.size-unit.16}`]. A mode word may also appear in a token name — `dark` in `theme.surface.dark.page` is an ordinary Classifier/Identifier for the level it precedes, same as `dark` naming a dark palette variant. Name and mode keys are independent; a mode word in the path is never wrong by itself.
 
-Modes are selected by **scope**: flip one component or the whole page at once. A single token can answer to more than one mode [e.g. a color-scheme mode and a size mode], activated independently.
+Modes are selected by **scope**: flip one component or the whole page at once. A single token can answer to more than one mode [e.g. a brand and a component size], activated independently: a Component token carries its size modes and picks up the brand through the Global step it aliases. One token never carries two kinds of mode keys of its own.
 
 ```
    one token · one value per mode
@@ -113,7 +113,7 @@ Theme tokens keep aliasing the same Global steps per theme mode, so light, dark 
 
 The default flow: Component aliases Global for structural values; a component's look lives in Theme [`theme.button.*`], never as Component color tokens. The edge case: a structural value that must switch on a theme mode routes through Theme first. Say text should be bolder in light mode and thinner in dark: `component.button.font-weight → theme.button.font-weight`, with modes `light → {global.typography.font-weight.bold}`, `dark → {global.typography.font-weight.regular}`. The group is decided by *what the value varies by* [theme mode → Theme], not by token type.
 
-`validate.py` enforces this: every `{alias}` resolves, no `global.*` token holds an alias, no `theme.*` / `component.*` token stores a raw value, and no reference cycle exists. It also enforces the model rules it can see mechanically — no color tokens under `component.*`, factual numeric scale keys [`size-unit.12` = `"12px"`, `opacity.8` = `0.08`; effects keys are elevation roles and exempt], no theme and size modes mixed in one token, no theme or size mode on a Global token [a Global mode is a brand], no brand or combined mode [`ocean-dark`] on a Theme or Component token, no colour ramp mixing two step-key schemes [`red.1 … 5` beside `red.600`], and `$value` mirroring the default mode [`light` / `medium`] — and warns when a mode-carrying token's own path contains one of its mode names. Run `python3 validate.py`.
+`validate.py` enforces this: every `{alias}` resolves, no `global.*` token holds an alias, no `theme.*` / `component.*` token stores a raw value, and no reference cycle exists. It also enforces the model rules it can see mechanically — no color tokens under `component.*`, factual numeric scale keys [`size-unit.12` = `"12px"`, `opacity.8` = `0.08`; effects keys are elevation roles and exempt], no theme and size modes mixed in one token, no theme or size mode on a Global token [a Global mode is a brand], no brand or combined mode [`ocean-dark`] on a Theme or Component token, no colour ramp mixing two step-key schemes [`red.1 … 5` beside `red.600`], `$value` mirroring the default mode [`light` / `medium`], every token starting with `global` / `theme` / `component`, no Theme token aliasing a Component token, no Component token whose alias chain ends in a colour [whatever `$type` it declares], no State [`hover`, `disabled`] before the last level, no Element named by context plus type [`sidebar-text`, `badge-color`], no mode named after a layout or screen [`tablet`, `dashboard`], and a root that holds at least one token. Run `python3 validate.py`.
 
 ## Working the tokens
 
@@ -129,7 +129,7 @@ Global holds raw values and aliases nothing. Theme and Component never store raw
 
 **Font family:** the typeface is app-wide, so it is set once on the page from `global.typography.font-family.*` and components inherit it. A component needs no `font-family` token; add `component.<x>.font-family` only when a component genuinely diverges. Its absence is correct, never a gap.
 
-**Components and screens.** Global tokens are never applied to a component directly: a component reads its own Component tokens for structure and Theme tokens for look. This is about where a value is used [a component's code or Figma layer], not about tokens: a Component token aliasing Global is the default flow. A screen is a composition, not a component, and gets no tokens of its own: its structure reads a Global step [`global.radius.12` on a one-off card], its look reads a Theme role [`theme.surface.page`, `theme.text.default`]. A value per breakpoint is a layout specification and stays in the screen's code, never a mode.
+**Components and screens.** Global tokens are never applied to a component directly: a component reads its own Component tokens for structure and Theme tokens for look. This is about where a value is used [a component's code or Figma layer], not about tokens: a Component token aliasing Global is the default flow. A screen is a composition, not a component, and gets no tokens of its own: its structure reads a Global step [`global.radius.12` on a one-off panel], its look reads a Theme role [`theme.surface.page`, `theme.text.default`]. A value per breakpoint is a layout specification and stays in the screen's code, never a mode.
 
 > **Figma only — variant-switcher variables.** A Figma library may hold STRING variables whose per-mode values are variant names — `badge/item/size`: `XSmall → "XSmall"`, or `list/item/badge-size` pointing a nested badge at a size per mode. They exist to switch a nested instance's variant when a mode flips — a Figma mechanism, not a design token. They stay in Figma, are **excluded from the DTCG export**, and are never audit findings [not a raw-value violation]. Pure-code token sets never contain them.
 
@@ -174,15 +174,15 @@ Every name is a path of levels plus a value at the end. Each level narrows what 
    └── hover    State       interaction: hover, active
 ```
 
-**The value is never a level.** Any level *below* Group can be the leaf that carries it — i.e. the segment that resolves to a `{global.*}` alias or a raw value. There is no separate "property" slot: in `component.button.font-size`, `font-size` is the Identifier leaf and it holds the value; in `theme.input.surface`, `surface` is the Identifier leaf; in `theme.button.primary.alpha.hover`, the `hover` State leaf holds it. Property-like words [`surface`, `text`, `border`, `font-size`, `spacing-gap`, `page`, `container`] are Identifiers that distinguish *which* aspect of the token, and whichever is last carries the value. Separators follow one rule: **a dot separates levels, a hyphen joins words inside one level** [`size-unit`,`font-size`, `spacing-gap` are single levels; `surface.page`,`base.1`, `font-size.16` are level boundaries — never `surface-page` or `base-1`].
+**A name has two parts.** The *name-path*: a dot-separated chain of levels that shows where the token belongs. The *value*: the final level, holding the actual reference used in code [a `{global.*}` alias or a raw value]. `global.color.base.1` is three levels [`global`, `color`, `base`] and the value `1`; in `component.button.font-size` the value is `font-size`, and it names the value type [spacing, color, font spec], so `component.input.spacing-gap` reads as group, element and value type; in `theme.input.surface` the value is `surface`. A complex token has no separate value: in `theme.button.primary.alpha.hover` the final State level `hover` already carries the alias. There is no fixed "property" slot before the value, and no level is added just to hold one. Separators follow one rule: **a dot separates levels, a hyphen joins words inside one level** [`size-unit`,`font-size`, `spacing-gap` are single levels; `surface.page`,`base.1`, `font-size.16` are level boundaries — never `surface-page` or `base-1`].
 
 | Level      | Meaning                                        | Example             |
 |------------|------------------------------------------------|---------------------|
 | Group      | Always first: `global` / `theme` / `component` | `theme`             |
-| Element    | UI element [button, input, surface, icon];     | `button`            |
+| Element    | UI element [button, input, surface, icon]; in Global, the token type [color, radius] | `button` |
 | Classifier | Alternative variant or category of token       | `primary`, `danger` |
-| Identifier | Distinguishing tag or property                 | `light`             |
-| State      | Interaction state                              | `hover`, `active`   |
+| Identifier | Recognizes one token inside its level          | `blue`, `dark`      |
+| State      | Interaction or condition, always last          | `hover`, `disabled` |
 
 **Classifier** defines alternative token variants or categories [e.g. `secondary`, `tertiary`]. Use it only after the Group or Element level. Include it where the value is variant-specific — appearance/semantic tokens that pick a variant's look [`surface`, `text`] — and leave variant-agnostic structural tokens bare [`spacing-gap`, `radius`, `size`], since geometry is the same across variants. A single-variant component may omit the Classifier entirely:
 
@@ -201,7 +201,7 @@ The taxonomy rests on three rules:
 
 ## Token types
 
-Global holds the full set of token types [DTCG `$type`s]. Related types share a subgroup [one visual aspect each — color, typography, effects], and Theme and Component reuse the same subgroups, so a token type sits in the same slot everywhere. The full catalog:
+Global holds the full set of token types; each maps to a DTCG `$type` [`size-unit` and `radius` are dimensions, `opacity` and `z-index` numbers]. Related types share a subgroup [one visual aspect each — color, typography, effects], and Theme and Component reuse the same subgroups, so a token type sits in the same slot everywhere. The full catalog:
 
 - **size-unit**: unit scale values for spacing, gaps, and sizes
 - **color**: UI hierarchy, semantic meaning, and brand presence
