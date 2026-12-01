@@ -210,6 +210,9 @@ const SIZE_KEYS = {
   '2xs': '2xsmall', xs: 'xsmall', sm: 'small', default: 'medium', md: 'medium',
   base: 'medium', lg: 'large', xl: 'xlarge', '2xl': '2xlarge',
 }
+const VALUE_STEP = { 'global.color.white': 'global.color.base.0', 'global.color.black': 'global.color.base.10' }
+const COLOR_WORDS = new Set(['white', 'black', 'gray', 'grey', 'slate', 'zinc', 'neutral', 'stone', 'red', 'orange', 'amber',
+  'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose'])
 const VARIANT_KEYS = { default: 'primary', destructive: 'danger', error: 'danger' }
 
 // Component or screen is read from how a file is used, never from its folder: a file that 2+ other
@@ -847,9 +850,17 @@ function build(inventory, compiled, resolver) {
     }
     return put(p, type, 'light', value, source)
   }
+  // a Global colour's last level is a step or a role, never the value's name (global.color.base.0, not .white):
+  // white / black join the neutral ramp; a lone hue word or a raw hex becomes a custom step to name by role
   const globalColor = (varName, hex, source) => {
     const named = varName && /^color-(.+)$/.exec(varName)
-    const p = named ? 'global.color.' + segs(named[1]) : PALETTE.get(hex) || 'global.color.raw.' + hex.slice(1)
+    let p = named ? 'global.color.' + segs(named[1]) : PALETTE.get(hex) || null
+    p = VALUE_STEP[p] ?? p
+    if (!p || COLOR_WORDS.has(p.split('.').pop())) {
+      const custom = 'global.color.custom.' + hex.slice(1)   // renamed to custom.N, light → dark, at the end
+      if (p) report.unnamedRole.push({ token: custom, var: '--' + varName, value: hex, why: 'colour named by its value — propose a role or a ramp step' })
+      p = custom
+    }
     if (!named && !PALETTE.has(hex)) report.offScale.push({ token: p, value: hex, from: source })
     return putGlobal(p, 'color', hex, source)
   }
@@ -1152,6 +1163,20 @@ function build(inventory, compiled, resolver) {
     }
   }
 
+  // custom colours: hex keys → ordered steps custom.1 … N, light → dark (a step in order, never the value)
+  {
+    const lum = h => [1, 3, 5].reduce((s, i, k) => s + [0.2126, 0.7152, 0.0722][k] * parseInt(h.slice(i, i + 2), 16), 0)
+    const hexKeyed = [...tokens.keys()].filter(p => /^global\.color\.custom\.[0-9a-f]{6,8}$/.test(p))
+      .sort((a, b) => lum('#' + b.split('.').pop()) - lum('#' + a.split('.').pop()))
+    const to = new Map(hexKeyed.map((p, i) => [p, 'global.color.custom.' + (i + 1)]))
+    if (to.size) {
+      const swap = v => typeof v === 'string' ? v.replace(/global\.color\.custom\.[0-9a-f]{6,8}\b/g, m => to.get(m) ?? m) : v
+      for (const [from, dest] of to) { tokens.set(dest, tokens.get(from)); tokens.delete(from) }
+      for (const t of tokens.values()) for (const [m, v] of t.modes) t.modes.set(m, swap(v))
+      for (const [k, v] of Object.entries(report)) if (Array.isArray(v)) report[k] = JSON.parse(swap(JSON.stringify(v)))
+    }
+  }
+
   // a token nested under another token is invisible to DTCG walkers — give the
   // parent an explicit `default` Identifier (the repo's own -default convention)
   // Limit: O(n²) prefix scan; fine at <2k tokens
@@ -1258,6 +1283,34 @@ function normalizeGlobal(p, v) {
 // =========================================================================
 // Emit — DTCG tree, one file per scale/component, full name-path kept
 // =========================================================================
+const MODE_KEY = 'com.buninux.mode'   // $extensions key holding per-mode values
+// internal values are CSS strings ("16px", "#0a0a0a"); the tree is written in DTCG 2025.10 shapes
+function dtcg(type, v) {
+  if (typeof v === 'string' && /^\{.+\}$/.test(v)) return v
+  if (type === 'color' && typeof v === 'string') {
+    const h = cssColorToHex(v)
+    if (!h) return v
+    const n = i => Math.round(parseInt(h.slice(i, i + 2), 16) / 255 * 1e4) / 1e4
+    const a = h.length === 9 ? n(7) : 1
+    return { colorSpace: 'srgb', components: [n(1), n(3), n(5)], ...(a < 1 ? { alpha: a } : {}), hex: h.slice(0, 7) }
+  }
+  if ((type === 'dimension' || type === 'duration') && typeof v === 'string') {
+    const m = /^(-?[\d.]+)(px|rem|ms|s)$/.exec(v)
+    return m ? { value: +m[1], unit: m[2] } : v
+  }
+  if (type === 'fontFamily' && typeof v === 'string' && v.includes(','))
+    return v.split(',').map(s => s.trim().replace(/^["']|["']$/g, ''))
+  if (type === 'shadow' && Array.isArray(v)) return v.map(l => dtcg('shadow', l))
+  if (type === 'shadow' && v && typeof v === 'object')
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'inset' ? x : dtcg(k === 'color' ? 'color' : 'dimension', x)]))
+  return v
+}
+// one token per line, groups indented (object values would otherwise run to twenty lines a token)
+function dump(n, d = 0) {
+  if (!n || typeof n !== 'object' || '$value' in n) return JSON.stringify(n)
+  const pad = '  '.repeat(d + 1)
+  return '{\n' + Object.entries(n).map(([k, v]) => `${pad}${JSON.stringify(k)}: ${dump(v, d + 1)}`).join(',\n') + '\n' + '  '.repeat(d) + '}'
+}
 function emit(tokens, report) {
   const files = new Map()   // relPath -> nested object
   const defaultOf = t => t.modes.get('light') ?? t.modes.get('medium') ?? [...t.modes.values()][0]
@@ -1270,10 +1323,10 @@ function emit(tokens, report) {
     let node = files.get(rel)
     for (const seg of parts.slice(0, -1)) node = node[seg] ??= {}
     const leaf = parts[parts.length - 1]
-    const entry = { $type: t.type, $value: defaultOf(t) }
+    const entry = { $type: t.type, $value: dtcg(t.type, defaultOf(t)) }
     const modeKeys = [...t.modes.keys()]
     if (modeKeys.length > 1 || (modeKeys.length === 1 && modeKeys[0] !== 'light' && modeKeys[0] !== 'medium')) {
-      entry.$extensions = { mode: Object.fromEntries([...t.modes]) }
+      entry.$extensions = { [MODE_KEY]: Object.fromEntries([...t.modes].map(([m, v]) => [m, dtcg(t.type, v)])) }
     }
     if (node[leaf] && node[leaf].$value !== undefined) {
       report.conflicts.push({ token: p, mode: 'emit', kept: 'existing node', dropped: 'duplicate path' })
@@ -1285,7 +1338,7 @@ function emit(tokens, report) {
   for (const [rel, obj] of files) {
     const f = path.join(OUT, rel)
     fs.mkdirSync(path.dirname(f), { recursive: true })
-    fs.writeFileSync(f, JSON.stringify(obj, null, 2) + '\n')
+    fs.writeFileSync(f, dump(obj) + '\n')
   }
   fs.writeFileSync(path.join(OUT, '_import-report.json'), JSON.stringify(report, null, 2) + '\n')
   return files.size

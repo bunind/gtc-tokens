@@ -48,7 +48,7 @@ The importer installs nothing. It uses `typescript`, `postcss` and `@tailwindcss
 .button { background: var(--theme-button-primary-surface); height: var(--component-button-size); }
 ```
 
-Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`; `data-component="button" data-size="small"` on a component's own element. Python 3 only, no dependencies. Figma variables come in through [tokens-sync](https://github.com/bunind/tokens-sync), whose export `:sync` reads.
+Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`; `data-component="button" data-size="small"` on a component's own element. Python 3 only, no dependencies. Token files follow the DTCG Format Module 2025.10 (`{ "value": 16, "unit": "px" }`, colour objects, modes under `$extensions["com.buninux.mode"]`); `python3 skill/migrate.py <token-root>` rewrites a set written in the older string notation. Figma variables come in through [tokens-sync](https://github.com/bunind/tokens-sync), whose export `:sync` reads.
 
 ## What's here
 

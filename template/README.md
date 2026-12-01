@@ -66,7 +66,7 @@ Every file keeps the full name-path [`global.color…`, `theme.button…`] so al
 A mode is a property that tells a token which value to use in a given context. One token holds one value per mode; switch the mode and the element repaints/resizes.
 
 - **Theme modes:** `light`, `dark` [and others when needed: `high-contrast`, or a platform mode — `ios`, `android`].
-- **Component modes:** size modes — `small`, `medium`, `large` [add `xsmall` / `2xlarge` only when a component needs them]. Mode values live under `$extensions.mode` keys, each mapping to a factual global token [e.g. `small → {global.size-unit.16}`]. A mode word may also appear in a token name — `dark` in `theme.surface.dark.page` is an ordinary Classifier/Identifier for the level it precedes, same as `dark` naming a dark palette variant. Name and mode keys are independent; a mode word in the path is never wrong by itself.
+- **Component modes:** size modes — `small`, `medium`, `large` [add `xsmall` / `2xlarge` only when a component needs them]. Mode values live under the `$extensions["com.buninux.mode"]` keys, each mapping to a factual global token [e.g. `small → {global.size-unit.16}`]. A mode word may also appear in a token name — `dark` in `theme.surface.dark.page` is an ordinary Classifier/Identifier for the level it precedes, same as `dark` naming a dark palette variant. Name and mode keys are independent; a mode word in the path is never wrong by itself.
 
 Modes are selected by **scope**: flip one component or the whole page at once. A single token can answer to more than one mode [e.g. a brand and a component size], activated independently: a Component token carries its size modes and picks up the brand through the Global step it aliases. One token never carries two kinds of mode keys of its own.
 
@@ -83,23 +83,26 @@ Modes are selected by **scope**: flip one component or the whole page at once. A
    └── large   → global.size-unit.28
 ```
 
-Modes live under `$extensions.mode`. `$value` carries the default [light / medium] so a mode-unaware tool still resolves the token:
+Modes live under `$extensions`, in the vendor key `com.buninux.mode` [DTCG asks for a vendor-specific key there]. `$value` carries the default [light / medium] so a mode-unaware tool still resolves the token:
 
 ```json
 "surface": {
   "$type": "color",
   "$value": "{global.color.base.1}",
-  "$extensions": { "mode": {
+  "$extensions": { "com.buninux.mode": {
     "light": "{global.color.base.1}",
     "dark":  "{global.color.base.9}"
   } }
 }
 ```
 
-**Brands.** A brand is a mode of **Global** tokens — never of Theme or Component. A Global token holds one raw value per brand under `$extensions.mode`, keyed by the brand's name [any lowercase name]; `$value` is the default brand:
+**Brands.** A brand is a mode of **Global** tokens — never of Theme or Component. A Global token holds one raw value per brand under the same `com.buninux.mode` key, keyed by the brand's name [any lowercase name]; `$value` is the default brand:
 
 ```json
-"3": { "$type": "color", "$value": "#6366f1", "$extensions": { "mode": { "ocean": "#0e7490" } } }
+"3": { "$type": "color",
+       "$value": { "colorSpace": "srgb", "components": [0.3882, 0.4, 0.9451], "hex": "#6366f1" },
+       "$extensions": { "com.buninux.mode": {
+         "ocean": { "colorSpace": "srgb", "components": [0.0549, 0.4549, 0.5647], "hex": "#0e7490" } } } }
 ```
 
 Theme tokens keep aliasing the same Global steps per theme mode, so light, dark and every size come out right for every brand with no new theme lines: brand, theme and size stay three independent switches and never multiply. A brand that needs a different dark look gets different values on the Global steps the dark mode aliases — never a combined mode [`ocean-dark`] and never a brand mode on a Theme token. A brand overrides only the steps it changes; the rest fall back to the default brand. In CSS a brand is one block of Global overrides [`[data-brand="ocean"] { --global-color-brand-3: #0e7490; }`], set on the root element: Theme variables are computed where they are declared, so a brand set on an inner element does not reach them.
@@ -113,7 +116,7 @@ Theme tokens keep aliasing the same Global steps per theme mode, so light, dark 
 
 The default flow: Component aliases Global for structural values; a component's look lives in Theme [`theme.button.*`], never as Component color tokens. The edge case: a structural value that must switch on a theme mode routes through Theme first. Say text should be bolder in light mode and thinner in dark: `component.button.font-weight → theme.button.font-weight`, with modes `light → {global.typography.font-weight.bold}`, `dark → {global.typography.font-weight.regular}`. The group is decided by *what the value varies by* [theme mode → Theme], not by token type.
 
-`validate.py` enforces this: every `{alias}` resolves, no `global.*` token holds an alias, no `theme.*` / `component.*` token stores a raw value, and no reference cycle exists. It also enforces the model rules it can see mechanically — no color tokens under `component.*`, factual numeric scale keys [`size-unit.12` = `"12px"`, `opacity.8` = `0.08`; effects keys are elevation roles and exempt], no theme and size modes mixed in one token, no theme or size mode on a Global token [a Global mode is a brand], no brand or combined mode [`ocean-dark`] on a Theme or Component token, no colour ramp mixing two step-key schemes [`red.1 … 5` beside `red.600`], `$value` mirroring the default mode [`light` / `medium`], every token starting with `global` / `theme` / `component`, no Theme token aliasing a Component token, no Component token whose alias chain ends in a colour [whatever `$type` it declares], no State [`hover`, `disabled`] before the last level, no Element named by context plus type [`sidebar-text`, `badge-color`], no mode named after a layout or screen [`tablet`, `dashboard`], and a root that holds at least one token. Run `python3 validate.py`.
+`validate.py` enforces this: every `{alias}` resolves, no `global.*` token holds an alias, no `theme.*` / `component.*` token stores a raw value, and no reference cycle exists. It also enforces the model rules it can see mechanically — no color tokens under `component.*`, factual numeric scale keys [`size-unit.12` = 12px, `opacity.8` = `0.08`; effects keys are elevation roles and exempt], no theme and size modes mixed in one token, no theme or size mode on a Global token [a Global mode is a brand], no brand or combined mode [`ocean-dark`] on a Theme or Component token, no colour ramp mixing two step-key schemes [`red.1 … 5` beside `red.600`], `$value` mirroring the default mode [`light` / `medium`], every token starting with `global` / `theme` / `component`, no Theme token aliasing a Component token, no Component token whose alias chain ends in a colour [whatever `$type` it declares], no State [`hover`, `disabled`] before the last level, no Element named by context plus type [`sidebar-text`, `badge-color`], no mode named after a layout or screen [`tablet`, `dashboard`], a root that holds at least one token, and DTCG 2025.10 value shapes [no `"16px"` or `"#fff"` strings, no `$extensions.mode`]. Run `python3 validate.py`.
 
 ## Working the tokens
 
@@ -138,25 +141,25 @@ Global holds raw values and aliases nothing. Theme and Component never store raw
 - *"Change the brand color / a primitive"* → edit `global/color/color.json` [or the relevant `global/<token-type>`]. Every token that aliases it updates automatically.
 - *"Make the button bigger / retune a size"* → edit `component/button/button.json`; point the `size` / `spacing-gap` mode values at different `{global.size-unit.*}`.
 - *"Add a second brand"* → give a brand mode to every Global step the Theme aliases for that look, in every theme mode [light aliases `global.color.brand.3`, dark aliases `brand.2`: `brand.3` → `ocean: #0e7490`, `brand.2` → `ocean: #22d3ee`]; Theme and Component are not touched [see Modes]. A step left out keeps the default brand in that theme mode.
-- *"Add a dark-mode value for X"* → in the theme token, set `$extensions.mode.dark`; keep `$value` mirroring the `light` value [see Modes].
+- *"Add a dark-mode value for X"* → in the theme token, set `dark` under `$extensions["com.buninux.mode"]`; keep `$value` mirroring the `light` value [see Modes].
 - *"Add a danger / semantic variant"* → add a theme token aliasing `{global.color.red.3}` [e.g. `theme.button.danger.surface`] — the variant's look is complete in Theme; Component holds no color tokens to repoint.
 - *"Add a new component [e.g. card]"* → copy `component/button/` to `component/card/`, rename the `button` key to `card`, repoint the structural aliases at `{global.*}` per size mode [e.g. `component.card.radius` from `{global.radius.*}`], and add `theme/card/` if it needs its own look [e.g. `theme.card.surface`].
 
-**Authoring shape** [DTCG]: a token is `{ "$type": …, "$value": … }`. Alias another token with `"$value": "{group.path.to.token}"`. For modes, put per-mode values under `$extensions.mode` and mirror the default in `$value`.
+**Authoring shape** [DTCG]: a token is `{ "$type": …, "$value": … }`. Alias another token with `"$value": "{group.path.to.token}"`. For modes, put per-mode values under `$extensions["com.buninux.mode"]` and mirror the default in `$value`. Values follow the DTCG Format Module 2025.10; a tree in the older string notation [`"16px"`, `"#6366f1"`, `$extensions.mode`] is rewritten by the skill's `migrate.py <token-root>`.
 
 ## Value type formats
 
 | `$type`       | format                      | example                                     |
 |---------------|-----------------------------|---------------------------------------------|
-| `color`       | hex string, 8-digit = alpha | `"#6366f1"`, `"#0000001a"`                  |
-| `dimension`   | px string                   | `"16px"`                                    |
+| `color`       | object: `colorSpace`, `components`, optional `alpha`, 6-digit `hex` fallback | `{ "colorSpace": "srgb", "components": [0.3882, 0.4, 0.9451], "hex": "#6366f1" }` |
+| `dimension`   | object: `value` + `unit` [`px` / `rem`] | `{ "value": 16, "unit": "px" }`  |
 | `number`      | unitless number             | `1.5` [line-height, opacity 0–1, z-index]   |
 | `fontWeight`  | number                      | `500`                                       |
-| `fontFamily`  | string                      | `"Inter, sans-serif"`                       |
+| `fontFamily`  | one name, or an array of names | `["Inter", "sans-serif"]`                |
 | `strokeStyle` | keyword string              | `"solid"` / `"dashed"` / `"dotted"`         |
-| `duration`    | ms string                   | `"200ms"`                                   |
+| `duration`    | object: `value` + `unit` [`ms` / `s`] | `{ "value": 200, "unit": "ms" }`  |
 | `cubicBezier` | `[x1, y1, x2, y2]`          | `[0.42, 0, 0.58, 1]`                        |
-| `shadow`      | object                      | `{ color, offsetX, offsetY, blur, spread }` |
+| `shadow`      | object, or an array of them; colour and lengths inside take the shapes above | `{ color, offsetX, offsetY, blur, spread, inset? }` |
 | alias         | `{name-path}` of any token  | `"{global.color.base.5}"`                   |
 
 ## Tokens naming taxonomy

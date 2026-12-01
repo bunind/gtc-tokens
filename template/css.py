@@ -13,6 +13,7 @@ Run: python3 css.py [token-root] [out.css]   (defaults: this script's folder, <r
 import json, re, sys, pathlib
 
 REF = re.compile(r"^\{([^}]+)\}$")
+MODE = "com.buninux.mode"   # $extensions key holding per-mode values
 SIZE_MODES = {"2xsmall", "xsmall", "small", "medium", "large", "xlarge", "2xlarge"}
 DEFAULT_MODES = {"light", "medium"}
 
@@ -37,6 +38,16 @@ def var(path):
     return "--" + re.sub(r"[^a-z0-9-]+", "-", path.lower().replace(".", "-")).strip("-")
 
 def render(t, v, warn, at):
+    if isinstance(v, dict) and "unit" in v:   # DTCG dimension / duration
+        return f"{round(v['value'], 4):g}{v['unit']}"
+    if isinstance(v, dict) and "components" in v:   # DTCG colour
+        a = v.get("alpha", 1)
+        alpha = f"{round(a * 255):02x}" if a < 1 else ""
+        if v.get("colorSpace") == "srgb" and all(isinstance(c, (int, float)) for c in v["components"]):
+            return "#" + "".join(f"{round(c * 255):02x}" for c in v["components"]) + alpha
+        if "hex" in v: return v["hex"] + alpha
+        # ponytail: color() covers the predefined RGB / XYZ spaces; oklch, lab, hsl need their own functions
+        return f"color({v.get('colorSpace')} {' '.join(str(c) for c in v['components'])} / {a})"
     if isinstance(v, str):
         m = REF.match(v)
         return f"var({var(m.group(1))})" if m else v
@@ -50,7 +61,7 @@ def render(t, v, warn, at):
         return ", ".join(x if re.fullmatch(r"[\w-]+", x) else json.dumps(x) for x in v)
     if t == "shadow":
         layers = v if isinstance(v, list) else [v]
-        return ", ".join(" ".join(["inset"] * bool(s.get("inset")) + [render("dimension", s.get(k, "0px"), warn, at)
+        return ", ".join(" ".join(["inset"] * bool(s.get("inset")) + [render("dimension", s.get(k, 0), warn, at)
                          for k in ("offsetX", "offsetY", "blur", "spread")] + [render("color", s.get("color", "transparent"), warn, at)])
                          for s in layers)
     warn(f"{at}: no CSS form for {t} {json.dumps(v)[:60]}; written as-is")
@@ -63,7 +74,7 @@ def emit(root, warn=lambda m: print("warning: " + m, file=sys.stderr)):
         t, name = n.get("$type", ""), var(path)
         rootdecls[name] = render(t, n["$value"], warn, path)
         group, element = path.split(".")[0], path.split(".")[1] if "." in path else ""
-        for mode, mv in n.get("$extensions", {}).get("mode", {}).items():
+        for mode, mv in n.get("$extensions", {}).get(MODE, {}).items():
             if mode in DEFAULT_MODES or mv == n["$value"]: continue
             if group == "global": sel, order = f':root[data-brand="{mode}"]', 1
             elif mode in SIZE_MODES: sel, order = f'[data-component="{element}"][data-size="{mode}"]', 3
@@ -81,7 +92,7 @@ def selftest():
         root = pathlib.Path(d)
         for g in ("global", "theme", "component"): shutil.copytree(here / "template" / g if (here / "template").exists() else here / g, root / g)
         color = root / "global/color/color.json"
-        c = json.loads(color.read_text()); c["global"]["color"]["brand"]["3"]["$extensions"] = {"mode": {"ocean": "#0e7490"}}
+        c = json.loads(color.read_text()); c["global"]["color"]["brand"]["3"]["$extensions"] = {MODE: {"ocean": {"colorSpace": "srgb", "components": [0.0549, 0.4549, 0.5647], "hex": "#0e7490"}}}
         color.write_text(json.dumps(c))
         warns = []
         css = emit(root, warns.append)
