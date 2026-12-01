@@ -4,14 +4,15 @@ Fails on a dangling ref, a global token that aliases anything (global is the sou
 truth and never points out), a theme/component token that stores a raw value (they only
 alias), a reference cycle (a token must never resolve back to itself, directly or
 through a chain), a color token under component (looks live in theme), a non-factual
-scale key (global.size-unit.12 must be "12px"), theme and size modes mixed in one token,
+scale key (global.size-unit.12 must be 12px), theme and size modes mixed in one token,
 a $value that doesn't mirror the default mode (light / medium), a global token carrying
 a theme or size mode (a mode on a global token is a brand; $value is the default brand),
 a brand or combined mode (ocean-dark) on a theme/component token, or a colour ramp mixing
 two step-key schemes (red.1 … 5 beside red.600), a top-level group other than global /
 theme / component, a theme token aliasing a component token, a component token whose alias
 chain ends in a colour (whatever $type it declares), a State (hover, disabled) that is not the last level, an Element named by
-context plus type (sidebar-text, badge-color), a mode named after a layout or screen
+context plus type (sidebar-text, badge-color), a value in the DTCG draft string notation ("16px", "#fff":
+DTCG 2025.10 wants { value, unit } and a colour object — migrate.py rewrites a tree), a mode named after a layout or screen
 (tablet, dashboard), or a root that holds no tokens at all.
 A mode word appearing in a token path is fine — it can be a Classifier/Identifier naming
 a look or context slot.
@@ -22,6 +23,9 @@ import json, re, sys, pathlib
 
 HERE = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else pathlib.Path(__file__).parent
 REF = re.compile(r"^\{([^}]+)\}$")
+MODE = "com.buninux.mode"   # $extensions key holding per-mode values (DTCG asks for a vendor-specific key)
+# DTCG 2025.10 value shapes: the keys a raw value of that $type must carry
+SHAPE = {"dimension": ("value", "unit"), "duration": ("value", "unit"), "color": ("colorSpace", "components")}
 
 def deep_merge(dst, src):
     for k, v in src.items():
@@ -46,7 +50,7 @@ def walk(node, path, tokens, raws, nodes):
             else:
                 raws.setdefault(".".join(path), []).append(v)
         grab(node["$value"])
-        for mv in node.get("$extensions", {}).get("mode", {}).values():
+        for mv in node.get("$extensions", {}).get(MODE, {}).values():
             grab(mv)
         tokens[".".join(path)] = refs
         nodes[".".join(path)] = node
@@ -103,13 +107,19 @@ def check(data):
     for hue, keys in sorted(ramps.items()):
         if min(keys) <= 10 and max(keys) >= 50:
             errors.append(f"two step-key schemes in one colour ramp: global.color.{hue} [{', '.join(map(str, sorted(keys)))}]")
-    brands = {m for n, nd in nodes.items() if n.startswith("global.") for m in nd.get("$extensions", {}).get("mode", {})} - THEME_MODES - SIZE_MODES - LAYOUT_MODES
+    brands = {m for n, nd in nodes.items() if n.startswith("global.") for m in nd.get("$extensions", {}).get(MODE, {})} - THEME_MODES - SIZE_MODES - LAYOUT_MODES
     def reaches_color(n, seen=()):
         return any(r in nodes and r not in seen and (nodes[r].get("$type") == "color" or reaches_color(r, seen + (n,)))
                    for r in tokens.get(n, []))
     for name, node in nodes.items():
-        modes = node.get("$extensions", {}).get("mode", {})
+        modes = node.get("$extensions", {}).get(MODE, {})
         key = name.rsplit(".", 1)[-1]
+        if "mode" in node.get("$extensions", {}):
+            errors.append(f"draft-format modes ($extensions.mode; DTCG 2025.10 keeps them under {MODE} — run the skill's migrate.py): {name}")
+        want = SHAPE.get(node.get("$type"))
+        for v in [node["$value"], *modes.values()]:
+            if want and not (isinstance(v, str) and REF.match(v)) and not (isinstance(v, dict) and all(k in v for k in want)):
+                errors.append(f"not a DTCG 2025.10 {node['$type']} value (run the skill's migrate.py): {name} = {json.dumps(v)}")
         el = (name.split(".") + [""])[1]
         if not name.startswith("global.") and "-" in el and el.rsplit("-", 1)[-1] in TYPE_WORDS:
             errors.append(f"element named by context, not design role (make the part a level: {el.replace('-', '.')}): {name}")
@@ -124,8 +134,8 @@ def check(data):
         # effects keys (shadow.1…3, blur.1…3) are elevation roles, not factual px
         if name.startswith("global.") and key.isdigit() and not name.startswith("global.effects."):
             for v in [node["$value"], *modes.values()]:  # a brand value on a factual key must be factual too
-                if node.get("$type") == "dimension" and v != f"{key}px":
-                    errors.append(f'scale key not factual: {name} = {json.dumps(v)} (expected "{key}px")')
+                if node.get("$type") == "dimension" and v != {"value": int(key), "unit": "px"}:
+                    errors.append(f'scale key not factual: {name} = {json.dumps(v)} (expected {int(key)}px)')
                 if ".opacity." in name and node.get("$type") == "number" and v != int(key) / 100:
                     errors.append(f'scale key not factual: {name} = {v} (expected {int(key) / 100})')
         # a mode on a global token is a brand; theme and size modes belong to theme.* / component.*
@@ -172,8 +182,9 @@ def main():
           f"no cycles, no component colors, scale keys factual, one mode type per token, $value mirrors default mode.")
 
 def selftest():
-    g = {"color": {"base": {"1": {"$type": "color", "$value": "#fff"}}}, "radius": {"8": {"$type": "dimension", "$value": "8px"}}}
-    al = lambda t, v, modes=None: {"$type": t, "$value": v, **({"$extensions": {"mode": modes}} if modes else {})}
+    g = {"color": {"base": {"1": {"$type": "color", "$value": {"colorSpace": "srgb", "components": [1, 1, 1], "hex": "#ffffff"}}}},
+         "radius": {"8": {"$type": "dimension", "$value": {"value": 8, "unit": "px"}}}}
+    al = lambda t, v, modes=None: {"$type": t, "$value": v, **({"$extensions": {MODE: modes}} if modes else {})}
     bad = {
         "unknown group": {"global": g, "brandx": {"login": al("color", "{global.color.base.1}")}},
         "theme aliases component": {"global": g, "component": {"b": {"radius": al("dimension", "{global.radius.8}")}},
@@ -183,6 +194,9 @@ def selftest():
                                  {"light": "{global.color.base.1}", "dashboard": "{global.color.base.1}"})}},
         "state is not the last level": {"global": g, "theme": {"button": {"hover": {"surface": al("color", "{global.color.base.1}")}}}},
         "element named by context": {"global": g, "theme": {"sidebar-text": {"default": al("color", "{global.color.base.1}")}}},
+        "not a DTCG 2025.10 dimension": {"global": {**g, "border": {"1": {"$type": "dimension", "$value": "1px"}}}},
+        "draft-format modes": {"global": g, "theme": {"a": {"$type": "color", "$value": "{global.color.base.1}", "$extensions": {"mode": {"dark": "{global.color.base.1}"}}}}},
+        "scale key not factual": {"global": {**g, "border": {"2": {"$type": "dimension", "$value": {"value": 1, "unit": "px"}}}}},
         "no tokens found": {},
     }
     for want, data in bad.items():

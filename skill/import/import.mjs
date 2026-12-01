@@ -1258,6 +1258,34 @@ function normalizeGlobal(p, v) {
 // =========================================================================
 // Emit — DTCG tree, one file per scale/component, full name-path kept
 // =========================================================================
+const MODE_KEY = 'com.buninux.mode'   // $extensions key holding per-mode values
+// internal values are CSS strings ("16px", "#0a0a0a"); the tree is written in DTCG 2025.10 shapes
+function dtcg(type, v) {
+  if (typeof v === 'string' && /^\{.+\}$/.test(v)) return v
+  if (type === 'color' && typeof v === 'string') {
+    const h = cssColorToHex(v)
+    if (!h) return v
+    const n = i => Math.round(parseInt(h.slice(i, i + 2), 16) / 255 * 1e4) / 1e4
+    const a = h.length === 9 ? n(7) : 1
+    return { colorSpace: 'srgb', components: [n(1), n(3), n(5)], ...(a < 1 ? { alpha: a } : {}), hex: h.slice(0, 7) }
+  }
+  if ((type === 'dimension' || type === 'duration') && typeof v === 'string') {
+    const m = /^(-?[\d.]+)(px|rem|ms|s)$/.exec(v)
+    return m ? { value: +m[1], unit: m[2] } : v
+  }
+  if (type === 'fontFamily' && typeof v === 'string' && v.includes(','))
+    return v.split(',').map(s => s.trim().replace(/^["']|["']$/g, ''))
+  if (type === 'shadow' && Array.isArray(v)) return v.map(l => dtcg('shadow', l))
+  if (type === 'shadow' && v && typeof v === 'object')
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'inset' ? x : dtcg(k === 'color' ? 'color' : 'dimension', x)]))
+  return v
+}
+// one token per line, groups indented (object values would otherwise run to twenty lines a token)
+function dump(n, d = 0) {
+  if (!n || typeof n !== 'object' || '$value' in n) return JSON.stringify(n)
+  const pad = '  '.repeat(d + 1)
+  return '{\n' + Object.entries(n).map(([k, v]) => `${pad}${JSON.stringify(k)}: ${dump(v, d + 1)}`).join(',\n') + '\n' + '  '.repeat(d) + '}'
+}
 function emit(tokens, report) {
   const files = new Map()   // relPath -> nested object
   const defaultOf = t => t.modes.get('light') ?? t.modes.get('medium') ?? [...t.modes.values()][0]
@@ -1270,10 +1298,10 @@ function emit(tokens, report) {
     let node = files.get(rel)
     for (const seg of parts.slice(0, -1)) node = node[seg] ??= {}
     const leaf = parts[parts.length - 1]
-    const entry = { $type: t.type, $value: defaultOf(t) }
+    const entry = { $type: t.type, $value: dtcg(t.type, defaultOf(t)) }
     const modeKeys = [...t.modes.keys()]
     if (modeKeys.length > 1 || (modeKeys.length === 1 && modeKeys[0] !== 'light' && modeKeys[0] !== 'medium')) {
-      entry.$extensions = { mode: Object.fromEntries([...t.modes]) }
+      entry.$extensions = { [MODE_KEY]: Object.fromEntries([...t.modes].map(([m, v]) => [m, dtcg(t.type, v)])) }
     }
     if (node[leaf] && node[leaf].$value !== undefined) {
       report.conflicts.push({ token: p, mode: 'emit', kept: 'existing node', dropped: 'duplicate path' })
@@ -1285,7 +1313,7 @@ function emit(tokens, report) {
   for (const [rel, obj] of files) {
     const f = path.join(OUT, rel)
     fs.mkdirSync(path.dirname(f), { recursive: true })
-    fs.writeFileSync(f, JSON.stringify(obj, null, 2) + '\n')
+    fs.writeFileSync(f, dump(obj) + '\n')
   }
   fs.writeFileSync(path.join(OUT, '_import-report.json'), JSON.stringify(report, null, 2) + '\n')
   return files.size

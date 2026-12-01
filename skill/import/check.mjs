@@ -54,17 +54,17 @@ try {
   // 1 — component.button.size exists with exactly three modes
   const size = tokens['component.button.size']
   assert.ok(size, 'component.button.size missing')
-  const sizeModes = Object.keys(size.$extensions?.mode ?? {})
+  const sizeModes = Object.keys(size.$extensions?.['com.buninux.mode'] ?? {})
   assert.deepStrictEqual(sizeModes.sort(), ['large', 'medium', 'small'], `component.button.size modes: ${sizeModes}`)
 
   // 2 — theme.button.primary.surface with light and dark values
   const surf = tokens['theme.button.primary.surface']
   assert.ok(surf, 'theme.button.primary.surface missing')
-  assert.ok(surf.$extensions?.mode?.light && surf.$extensions?.mode?.dark, 'theme.button.primary.surface lacks light/dark modes')
+  assert.ok(surf.$extensions?.['com.buninux.mode']?.light && surf.$extensions?.['com.buninux.mode']?.dark, 'theme.button.primary.surface lacks light/dark modes')
 
   // 3 — $value mirrors light / medium; 4 — no color $type under component.*
   for (const [name, t] of Object.entries(tokens)) {
-    const m = t.$extensions?.mode ?? {}
+    const m = t.$extensions?.['com.buninux.mode'] ?? {}
     if (name.startsWith('theme.') && 'light' in m) assert.strictEqual(t.$value, m.light, `$value !== light on ${name}`)
     if (name.startsWith('component.') && 'medium' in m) assert.strictEqual(t.$value, m.medium, `$value !== medium on ${name}`)
     if (name.startsWith('component.')) assert.notStrictEqual(t.$type, 'color', `color token under component: ${name}`)
@@ -124,7 +124,7 @@ try {
     'ui/tag.tsx': "export function Tag(props) { return <span className='font-medium dark:font-light' {...props} /> }\n" })
   const dt = readTokens(dk.out)
   assert.strictEqual(dt['component.tag.font-weight']?.$value, '{theme.tag.font-weight}', 'dark font-weight was not routed through Theme')
-  assert.ok(dt['theme.tag.font-weight']?.$extensions?.mode?.dark, 'theme.tag.font-weight lacks a dark mode')
+  assert.ok(dt['theme.tag.font-weight']?.$extensions?.['com.buninux.mode']?.dark, 'theme.tag.font-weight lacks a dark mode')
   assert.ok(krep.bindings.some(b => b.element === 'login-page' && b.screen && /^\{global\.radius\./.test(b.token)), 'screen radius does not read a Global step')
 
   // 10 — classes picked from a plain object map (`sizes[size]`, `variants[variant]`) come through
@@ -136,7 +136,7 @@ try {
       "const variants = { primary: 'bg-indigo-600 text-white', danger: 'bg-red-600 text-white', ghost: 'bg-transparent' }\n" +
       "export function Pill({ size = 'md', variant = 'primary', ...props }) { return <span className={`${sizes[size]} ${variants[variant]} ${other[size]}`} {...props} /> }\n" })
   const mt = readTokens(maps.out)
-  assert.deepStrictEqual(Object.keys(mt['component.pill.size']?.$extensions?.mode ?? {}).sort(), ['large', 'medium', 'small'], 'size map did not give component.pill.size three modes')
+  assert.deepStrictEqual(Object.keys(mt['component.pill.size']?.$extensions?.['com.buninux.mode'] ?? {}).sort(), ['large', 'medium', 'small'], 'size map did not give component.pill.size three modes')
   assert.ok(mt['theme.pill.primary.text'] && mt['theme.pill.danger.text'], 'a class shared by two variants gave only one role')
   assert.ok(!Object.keys(mt).some(n => n.includes('.raw.')), 'transparent was minted as a colour token')
   const mrep = JSON.parse(fs.readFileSync(path.join(maps.out, '_import-report.json'), 'utf8'))
