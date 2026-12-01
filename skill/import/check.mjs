@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The one check (:import §7) — shadcn's own button.tsx + a globals.css with
+// :import fixture check — shadcn's own button.tsx + a globals.css with
 // @theme and .dark. Fails exactly when the router breaks.
 // Usage: node check.mjs <deps-repo>   (any Tailwind v4 repo whose node_modules
 // supply typescript/postcss/@tailwindcss/node; or set $GTC_DEPS)
@@ -68,7 +68,7 @@ try {
   }
 
   // 5 — ring colors captured: button's focus-visible:ring-ring/50 must surface
-  // as a --ring-color binding (regression for the --tw-ring-color blind spot)
+  // as a --ring-color binding (Tailwind writes ring colours to --tw-ring-color)
   const rep = JSON.parse(fs.readFileSync(path.join(out, '_import-report.json'), 'utf8'))
   assert.ok(rep.bindings.some(b => b.property === '--ring-color' && b.state === 'focus'),
     'no focus --ring-color binding in report — ring capture regressed')
@@ -76,8 +76,8 @@ try {
   // 6 — validate.py exits 0 on the emitted tree
   execFileSync('python3', [path.join(HERE, '..', 'validate.py'), out], { stdio: ['ignore', 'pipe', 'inherit'] })
 
-  // 7 — entry at a non-candidate path (walkFiles fallback; once a TDZ crash) with the shadcn
-  // vars in an @imported file (once missed: shadcn detected from the entry text only)
+  // 7 — CSS entry at a path the importer does not know (found by scanning for @import "tailwindcss"),
+  // with the shadcn vars in an @imported file: shadcn is still detected
   const [head, ...vars] = globalsCss.split('\n')
   const split = importRepo({ 'src/css/main.css': head + '\n@import "./theme.css";\n', 'src/css/theme.css': vars.join('\n') })
   assert.ok(split.counts.shadcn, 'shadcn not detected when the vars live in an @imported file')

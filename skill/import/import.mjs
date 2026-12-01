@@ -13,7 +13,7 @@
  * exactly that inventory; walkCss reads the emitted rules. Joined on class name, routed
  * into GTC, written as a DTCG tree + loss report (<out>/_import-report.json).
  *
- * ponytail: zero new deps — typescript, postcss and @tailwindcss/node resolve
+ * Limit: zero new deps — typescript, postcss and @tailwindcss/node resolve
  * out of the target repo (then pnpm's hidden hoist dir, then --deps).
  */
 import fs from 'node:fs'
@@ -61,7 +61,7 @@ if (!postcss) die('no `postcss` resolvable from the target repo' + (DEPS_FROM ? 
 // scanClasses needs the classic compiler API (createSourceFile + forEachChild + the is* guards).
 // TypeScript 7 is the native port: its npm package exports only `version`, and the AST moved to
 // `typescript/unstable/*`, where parsing goes through a project/snapshot handle API instead.
-// ponytail: take the first classic TypeScript on the resolve path and say so when there is none,
+// Limit: take the first classic TypeScript on the resolve path and say so when there is none,
 // rather than porting the scan onto an `unstable` surface. Port it when TS 7 is the only line left.
 const ts = dep('typescript', t => typeof t.createSourceFile === 'function')
 if (!ts) {
@@ -203,7 +203,7 @@ const VARIANT_KEYS = { default: 'primary', destructive: 'danger', error: 'danger
 // Component or screen is read from how a file is used, never from its folder: a file that 2+ other
 // files import, or that forwards props to its markup ({...props}), is a UI component; the rest
 // (route files, one-off feature files) are screens. --ui / --screen <prefix,...> override.
-// ponytail: import specifiers by regex, aliases tried as src/<x> and <x>; read tsconfig paths if a repo needs it
+// Limit: import specifiers by regex, aliases tried as src/<x> and <x>; read tsconfig paths if a repo needs it
 function fileKinds() {
   const SRC = ['.tsx', '.jsx', '.ts', '.js', '.mjs']
   const files = [...walkFiles(REPO, SRC)], known = new Set(files), users = new Map(), via = []
@@ -409,7 +409,7 @@ async function compileCss(candidates) {
     }
     return compiler.build(candidates)
   }
-  // ponytail: fallback when @tailwindcss/node is absent — proxy entry next to the
+  // Limit: fallback when @tailwindcss/node is absent — proxy entry next to the
   // real one so relative @imports resolve, then npx the v4 CLI.
   console.error('warning: no `@tailwindcss/node` resolvable — falling back to `npx @tailwindcss/cli@4` (network); pass --deps to avoid')
   const dir = path.dirname(ENTRY)
@@ -456,7 +456,7 @@ function walkCss(css, candidateSet) {
     }
     return { dark }
   }
-  // decls of a rule; nested @supports(color-mix) branch overrides the fallback (§3 ec3)
+  // decls of a rule; nested @supports(color-mix) branch overrides the fallback
   const collectDecls = (container, map) => {
     for (const n of container.nodes || []) {
       if (n.type === 'decl') map.set(n.prop, n.value)
@@ -520,10 +520,10 @@ function walkCss(css, candidateSet) {
 }
 
 // =========================================================================
-// Resolution — var chains, calc, color-mix (§3 edge cases)
+// Resolution — var chains, calc, color-mix
 // =========================================================================
 const GTC_PREFIX = /^(global|theme|component)-/
-// multi-word levels kept whole when a CSS var name is re-dotted (§8 lossy gap)
+// multi-word levels kept whole when a CSS var name is re-dotted
 const JOINED = ['size-unit', 'font-family', 'font-size', 'line-height', 'font-weight',
   'letter-spacing', 'spacing-gap', 'padding-inline', 'padding-block', 'padding-top',
   'padding-bottom', 'border-width', 'border-style', 'z-index', 'icon-size',
@@ -575,7 +575,7 @@ function makeResolver(vars) {
     if (m) {
       const r = chase(m[1], mode, seen, stopAtGtc)
       if (!r.unknownVar) return r
-      // ponytail: non-nested fallback only — var(--x, var(--y)) stays lossy
+      // Limit: non-nested fallback only — var(--x, var(--y)) stays lossy
       if (m[2]) return { varName: name, value: m[2].trim() }
       return { varName: name, value: v }
     }
@@ -607,7 +607,7 @@ function makeResolver(vars) {
     if ((m = /^var\(\s*--([\w-]+)\s*(?:,\s*([^()]+))?\)$/.exec(v))) {
       const r = chase(m[1], mode, new Set(), stopAtGtc)
       if (r.unknownVar && m[2]) return resolve(m[2].trim(), mode, stopAtGtc)
-      if (r.value && /^calc\(/.test(r.value) && r.value.endsWith(')')) {   // chain ends in calc (§3 ec1)
+      if (r.value && /^calc\(/.test(r.value) && r.value.endsWith(')')) {   // chain ends in calc
         const px = evalCalc(r.value.slice(5, -1), mode)
         if (px != null) return { calcPx: px, varName: r.varName }
       }
@@ -648,7 +648,7 @@ const SHADCN_BRIDGE = {
   'chart-1': 'theme.chart.1', 'chart-2': 'theme.chart.2', 'chart-3': 'theme.chart.3',
   'chart-4': 'theme.chart.4', 'chart-5': 'theme.chart.5',
 }
-// what the compiled property means in GTC (§4)
+// what the compiled property means in GTC
 const COLOR_ID = {
   'background-color': 'surface', color: 'text', 'border-color': 'border',
   'border-top-color': 'border', 'border-bottom-color': 'border',
@@ -688,7 +688,7 @@ const DIM_SCALE = {
   'border-right-width': 'global.border', 'border-block-width': 'global.border',
   'border-inline-width': 'global.border', 'letter-spacing': 'global.typography.letter-spacing',
 }
-// properties that bind straight to global.* — no theme/component token (§4)
+// properties that bind straight to global.* — no theme/component token
 const GLOBAL_BIND = new Set(['font-weight', 'font-family', 'line-height', 'letter-spacing',
   'box-shadow', 'opacity', 'z-index', 'transition-duration', 'transition-timing-function',
   'backdrop-filter', 'border-style'])
@@ -745,7 +745,7 @@ function build(inventory, compiled, resolver) {
     if (source) t.sources.add(source)
     return p
   }
-  // global primitive registration — key is factual (§3 ec1/ec2)
+  // global primitive registration — key is factual
   const putGlobal = (p, type, value, source) => {
     const existing = tokens.get(p)
     if (existing && existing.modes.get('light') !== value) {
@@ -792,7 +792,7 @@ function build(inventory, compiled, resolver) {
         if (p.startsWith('global.')) {
           put(p, typeFor(p, v), 'light', normalizeGlobal(p, v), 'css var --' + name)
         } else {
-          // theme/component never hold raws — mint the primitive first (§4 hard rule)
+          // theme/component never hold raws — mint the primitive first
           const hex = cssColorToHex(v)
           const px = toPx(v)
           if (hex) put(p, 'color', tokenMode, `{${globalColor(null, hex, '--' + name)}}`, 'css var --' + name)
@@ -803,7 +803,7 @@ function build(inventory, compiled, resolver) {
     }
   }
 
-  // 2 — shadcn cssVars with literal values → bridge inversion (§5 step 6)
+  // 2 — shadcn cssVars with literal values → bridge inversion
   if (SHADCN) {
     for (const [name, bridged] of Object.entries(SHADCN_BRIDGE)) {
       for (const mode of ['light', 'dark']) {
@@ -881,7 +881,7 @@ function build(inventory, compiled, resolver) {
         report.screenColors.push({ element: el, class: hit.cls, property: hit.prop, value: alias, alpha: alphaPct, from: src })
         continue
       } else if (!SHADCN || !bridgeCovers(r, compiled)) {
-        // raw-Tailwind color — needs a design role (§5 step 6: propose, never guess)
+        // raw-Tailwind color — needs a design role: propose, never guess
         const parts = ['theme', el]
         if (sample.classifier) parts.push(sample.classifier)
         parts.push(colorId)
@@ -968,7 +968,7 @@ function build(inventory, compiled, resolver) {
   report.darkOnlyDimensions = darkDims.filter(d =>
     !tokens.has(`component.${d.el}.${d.dimId}`) && !tokens.has(`component.${d.el}.${d.dimId}.default`))
 
-  // component tokens with size modes: always three (§4 — mirror medium, say so)
+  // component tokens with size modes: always three (mirror medium, say so)
   for (const [p, t] of tokens) {
     if (!p.startsWith('component.')) continue
     const sized = [...t.modes.keys()].some(m => m !== 'medium' && SIZE_MODES.has(m))
@@ -981,7 +981,7 @@ function build(inventory, compiled, resolver) {
 
   // a token nested under another token is invisible to DTCG walkers — give the
   // parent an explicit `default` Identifier (the repo's own -default convention)
-  // ponytail: O(n²) prefix scan; fine at <2k tokens
+  // Limit: O(n²) prefix scan; fine at <2k tokens
   {
     report.renamedDefault = []
     const names = [...tokens.keys()]
@@ -996,7 +996,7 @@ function build(inventory, compiled, resolver) {
     }
   }
 
-  // near-duplicate colors (§6.4 — the drift finding)
+  // near-duplicate colors (the drift finding)
   const colors = [...tokens].filter(([p, t]) => p.startsWith('global.color.') && !p.includes('.opacity.') && typeof t.modes.get('light') === 'string' && t.modes.get('light').startsWith('#'))
   for (let i = 0; i < colors.length; i++) {
     for (let j = i + 1; j < colors.length; j++) {
@@ -1127,7 +1127,7 @@ if (!candidates.length) die('class scan found zero classes — is this the right
 const css = await compileCss(candidates)
 const compiled = walkCss(css, new Set(candidates))
 // shadcn = its role vars exist. Read from the compiled CSS, not the entry file, so vars kept in
-// an @imported file (shadcn-admin's theme.css) count; build() reads this below.
+// an @imported file (a separate theme.css) count; build() reads this below.
 const SHADCN = ['background', 'primary', 'color-background', 'color-primary'].some(v => compiled.vars.light.has(v))
 const resolver = makeResolver(compiled.vars)
 const { tokens, report } = build(inventory, compiled, resolver)
