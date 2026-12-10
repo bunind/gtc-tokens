@@ -70,6 +70,44 @@ def render(t, v, warn, at):
     warn(f"{at}: no CSS form for {t} {json.dumps(v)[:60]}; written as-is")
     return json.dumps(v)
 
+def header(data):
+    """How-to comment for tokens.css, read from the tree: brands, and the colour steps Theme reads per mode."""
+    every = dict(t for k, v in data.items() for t in tokens(v, (k,)))
+    brands = sorted({m for p, n in every.items() if p.startswith("global.")
+                     for m in n.get("$extensions", {}).get(MODE, {})} - DEFAULT_MODES)
+    reads, modes = {}, set()   # global colour token -> theme modes it is read in (None = every mode)
+    for p, n in every.items():
+        if not p.startswith("theme."): continue
+        mv = {m: v for m, v in n.get("$extensions", {}).get(MODE, {}).items() if m not in SIZE_MODES}
+        modes |= set(mv)
+        for m, v in (mv.items() if mv else [(None, n["$value"])]):
+            r = REF.match(v) if isinstance(v, str) else None
+            if r and r.group(1).startswith("global.color.") and every.get(r.group(1), {}).get("$type") == "color":
+                reads.setdefault(r.group(1), set()).add(m)
+    ramps = {}
+    for p in every:   # keep the tree's own step order
+        if p in reads:
+            ramp, _, step = p[len("global.color."):].partition(".")
+            label = ", ".join(sorted(modes if None in reads[p] else reads[p], key=lambda m: (m not in DEFAULT_MODES, m)))
+            ramps.setdefault(ramp, []).append((step, label))
+    def runs(steps):   # 0 1 2 4 → 0–2, 4 (consecutive in the ramp's own order)
+        order = [p.rsplit(".", 1)[-1] for p in every if p.startswith("global.color.")]
+        out = []
+        for st, lab in steps:
+            if out and out[-1][2] == lab and order.index(st) == order.index(out[-1][1]) + 1: out[-1][1] = st
+            else: out.append([st, st, lab])
+        groups = {}
+        for a, b, lab in out: groups.setdefault(lab, []).append(a if a == b else f"{a}–{b}")
+        return ", ".join(f"{', '.join(v)} [{lab}]" if lab else ", ".join(v) for lab, v in groups.items())
+    read = "; ".join(f"{r}: {runs(st)}" for r, st in ramps.items()) or "none"
+    return ["/* Generated from the GTC token tree by css.py — do not edit; change the tokens and rerun.",
+            "   Rebuild: python3 migrate.py . && python3 validate.py && python3 css.py",
+            '   Colours: write "#rrggbb"; the rebuild fills in components.',
+            f"   Brands (modes on global.*): {', '.join(brands) or 'none yet'}.",
+            f"   Colour steps Theme reads: {read}.",
+            "   Retone for everyone: edit those steps' $value. For one brand: add that brand's mode on them.",
+            "   Rules: README.md */"]
+
 def emit(root, warn=lambda m: print("warning: " + m, file=sys.stderr)):
     data = load(root)
     globaldecls, rootdecls, blocks = {}, {}, {}
@@ -83,7 +121,7 @@ def emit(root, warn=lambda m: print("warning: " + m, file=sys.stderr)):
             elif mode in SIZE_MODES: sel, order = f'[data-component="{element}"][data-size="{mode}"]', 3
             else: sel, order = f'[data-theme="{mode}"], .{mode}, [data-theme="{mode}"] [data-brand], .{mode} [data-brand]', 2
             blocks.setdefault((order, sel), {})[name] = render(t, mv, warn, f"{path}@{mode}")
-    out = ["/* Generated from the GTC token tree by css.py — do not edit; change the tokens and rerun. */", ""]
+    out = header(data) + [""]
     defaults = [((0, ":root"), globaldecls), ((0, ':root, [data-brand], [data-theme="light"]'), rootdecls)]
     for sel, decls in defaults + sorted(blocks.items()):
         out += [f"{sel[1]} {{"] + [f"  {k}: {v};" for k, v in sorted(decls.items())] + ["}", ""]
@@ -101,6 +139,7 @@ def selftest():
         warns = []
         css = emit(root, warns.append)
     assert not warns, warns
+    assert "Brands (modes on global.*): ocean." in css and "brand: 2 [dark], 3 [light]." in css, css.split("*/")[0]
     assert '--theme-surface-page: var(--global-color-base-1);' in css, "theme default not in :root"
     assert ':root, [data-brand], [data-theme="light"] {\n' in css, "theme/component defaults not redeclared per brand"
     assert '[data-theme="dark"], .dark, [data-theme="dark"] [data-brand], .dark [data-brand] {' in css and '--theme-surface-page: var(--global-color-base-10);' in css, "dark block"

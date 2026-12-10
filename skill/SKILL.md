@@ -74,8 +74,8 @@ Six commands, four option slots: order by context and drop the least relevant �
 2. Pick the group by *what the value varies by* (reference.md "Where does it go?"): fixed raw → global; theme mode or semantic look → theme; size or per-component structure → component.
 3. Follow the reference.md recipes (Working the tokens): new component = copy the `component/button/` shape, rename the key, repoint structural aliases per size mode, add `theme/<name>/` only if it needs its own look; variant = theme token aliasing a hue ramp; primitive = extend the factual scale (key = value).
 4. Name by the taxonomy: minimum levels; Classifier only if multi-variant; State last.
-5. Never write a raw value in theme/component — if no fitting global primitive exists, add the primitive first and say so.
-6. Finish each intent before starting the next: run the validator, rewrite `tokens.css` (`:css`), then show the unified success confirmation — same shape for every `:create` action (created, deleted, moved), no emoji. One line stating the action and count, then a yaml record per affected token:
+5. Never write a raw value in theme/component — if no fitting global primitive exists, add the primitive first and say so. Write a colour as `"#rrggbb"`; `migrate.py` fills in `components`.
+6. Finish each intent before starting the next: run `migrate.py` and the validator, rewrite `tokens.css` (`:css`), then show the unified success confirmation — same shape for every `:create` action (created, deleted, moved), no emoji. One line stating the action and count, then a yaml record per affected token:
 
 ```yaml
   created: card (6 tokens)
@@ -93,8 +93,8 @@ A new brand: give a brand mode to **every** Global step the Theme aliases for th
 
 1. Ask the user for the target folder; create it if missing.
 2. If it already contains `global/`, `theme/`, or `component/` — stop and report. Never overwrite an existing token set.
-3. Copy `<skill-dir>/template/` contents into it, plus `<skill-dir>/validate.py`, `<skill-dir>/css.py` and `<skill-dir>/reference.md` (rename to `README.md`).
-4. Run `python3 validate.py` in the new root, then `python3 css.py` (writes `tokens.css`); report the token count, the tree and the CSS path.
+3. Copy `<skill-dir>/template/` contents into it, plus `<skill-dir>/migrate.py`, `<skill-dir>/validate.py`, `<skill-dir>/css.py` and `<skill-dir>/reference.md` (rename to `README.md`).
+4. Run `python3 migrate.py . && python3 validate.py && python3 css.py` in the new root (writes `tokens.css`); report the token count, the tree and the CSS path.
 
 ## :import — extract tokens from a Tailwind v4 codebase
 

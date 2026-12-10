@@ -12,7 +12,8 @@ type (spacing), a component token outside a component folder (component.radius),
 theme / component, a theme token aliasing a component token, a component token whose alias
 chain ends in a colour (whatever $type it declares), a State (hover, disabled) that is not the last level, an Element named by
 context plus type (sidebar-text, badge-color), a value in the DTCG draft string notation ("16px", "#fff":
-DTCG 2025.10 wants { value, unit } and a colour object — migrate.py rewrites a tree), a mode named after a layout or screen
+DTCG 2025.10 wants { value, unit } and a colour object — migrate.py rewrites a tree), an sRGB hex that
+disagrees with its components (components is the colour, hex its fallback), a mode named after a layout or screen
 (tablet, dashboard), a Global last level that names a value instead of a step or role
 (size-unit.small, duration.fast, color.white, color.indigo, color.raw.2563eb), a theme aliasing a theme
 token or a component aliasing a component token, a theme mode on a component token or a size mode on a
@@ -53,6 +54,17 @@ def bad_shape(t, v):
     if t == "fontWeight":
         return not ((isinstance(v, (int, float)) and 1 <= v <= 1000) or v in FONT_WEIGHTS)
     return False
+
+def hex_off(t, v):
+    """The components an sRGB hex stands for, when the stored components say another colour (else None).
+    DTCG 2025.10: components is the colour, hex only its fallback, so the two must agree."""
+    if t != "color" or not isinstance(v, dict) or v.get("colorSpace") != "srgb": return None
+    h, c = v.get("hex"), v.get("components")
+    if not (isinstance(h, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", h) and isinstance(c, list) and len(c) == 3
+            and all(isinstance(x, (int, float)) for x in c)): return None
+    want = [round(int(h[i:i + 2], 16) / 255, 4) for i in (1, 3, 5)]
+    want = [int(x) if x == int(x) else x for x in want]
+    return want if [round(x * 255) for x in c] != [round(x * 255) for x in want] else None
 
 def deep_merge(dst, src):
     for k, v in src.items():
@@ -162,10 +174,12 @@ def check(data):
         modes = node.get("$extensions", {}).get(MODE, {})
         key = name.rsplit(".", 1)[-1]
         if "mode" in node.get("$extensions", {}):
-            errors.append(f"draft-format modes ($extensions.mode; DTCG 2025.10 keeps them under {MODE} — run the skill's migrate.py): {name}")
+            errors.append(f"draft-format modes ($extensions.mode; DTCG 2025.10 keeps them under {MODE} — run `python3 migrate.py .`): {name}")
         for v in [node["$value"], *modes.values()]:
             if bad_shape(node.get("$type"), v):
-                errors.append(f"not a DTCG 2025.10 {node['$type']} value (run the skill's migrate.py): {name} = {json.dumps(v)}")
+                errors.append(f"not a DTCG 2025.10 {node['$type']} value (run `python3 migrate.py .`): {name} = {json.dumps(v)}")
+            elif hex_off(node.get("$type"), v):
+                errors.append(f"hex and components disagree (DTCG reads components; for {v['hex']} use {hex_off(node.get('$type'), v)}): {name}")
         if node.get("$type") not in DTCG_TYPES | {None}:
             errors.append(f"not a DTCG type (GTC invents none): {name} [$type {node['$type']}]")
         if name.startswith("component.") and len(name.split(".")) < 3:
@@ -259,6 +273,8 @@ def selftest():
                                  {"light": "{global.color.base.1}", "dashboard": "{global.color.base.1}"})}},
         "state is not the last level": {"global": g, "theme": {"button": {"hover": {"surface": al("color", "{global.color.base.1}")}}}},
         "element named by context": {"global": g, "theme": {"sidebar-text": {"default": al("color", "{global.color.base.1}")}}},
+        "hex and components disagree": {"global": {"color": {"base": {"1": {"$type": "color",
+                                        "$value": {"colorSpace": "srgb", "components": [1, 1, 1], "hex": "#000000"}}}}}},
         "not a DTCG 2025.10 dimension": {"global": {**g, "border": {"1": {"$type": "dimension", "$value": "1px"}}}},
         "draft-format modes": {"global": g, "theme": {"a": {"$type": "color", "$value": "{global.color.base.1}", "$extensions": {"mode": {"dark": "{global.color.base.1}"}}}}},
         "scale key not factual": {"global": {**g, "border": {"2": {"$type": "dimension", "$value": {"value": 1, "unit": "px"}}}}},
@@ -298,7 +314,8 @@ def selftest():
               "theme/size mode on a global token": "GL7", "theme aliases component": "T1", "theme aliases theme": "T1",
               "size mode on a theme token": "T4", "brand mode on a theme token": "T4", "resolves to a colour": "C1",
               "component aliases component": "C2", "outside a component folder": "C4", "theme mode on a component token": "C5",
-              "DTCG 2025.10": "F1", "draft-format modes": "F1"}
+              "DTCG 2025.10": "F1", "draft-format modes": "F1",
+              "hex and components disagree": "F1"}
     tested = {r for w, rs in covers.items() if any(w in b for b in bad) for r in rs.split()} | {"C3"}  # C3: the `ok` tree
     rules = pathlib.Path(__file__).with_name("rules.md")
     if rules.exists():

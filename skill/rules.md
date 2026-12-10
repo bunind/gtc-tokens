@@ -83,6 +83,6 @@ How `validate.py` reads a rule where the article gives examples, not a closed li
 | GL6 | Value-named scales: size-unit, radius, border, font-size, line-height, letter-spacing, font-weight, opacity, duration (opacity, line-height and letter-spacing are sizes or amounts named by value); `radius.full` is a role, not a value name; a hue word or a hex as the last colour level is a value name |
 | GL7 | A Global mode that is not a theme, size or layout mode is a brand |
 | M1 | Modes combine as separate switches, so one mode named for two (`ocean-dark`) is rejected |
-| F1 | `$value` mirrors the default mode (`light` / `medium`), so a tool that ignores modes reads the default; alias integrity (no dangling reference, no cycle) |
+| F1 | `$value` mirrors the default mode (`light` / `medium`), so a tool that ignores modes reads the default; alias integrity (no dangling reference, no cycle); an sRGB `hex` must equal its `components`, and `components` wins (DTCG: `hex` is a fallback) |
 
 A check in `validate.py` that reads no rule here is deleted, not kept.
