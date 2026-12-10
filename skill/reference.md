@@ -152,7 +152,7 @@ Global holds raw values and aliases nothing. Theme and Component never store raw
 
 | `$type`       | format                      | example                                     |
 |---------------|-----------------------------|---------------------------------------------|
-| `color`       | object: `colorSpace`, `components`, optional `alpha`, 6-digit `hex` fallback | `{ "colorSpace": "srgb", "components": [0.5569, 0.5647, 0.9608], "hex": "#8e90f5" }` |
+| `color`       | object: `colorSpace`, `components`, optional `alpha`, 6-digit `hex` fallback that must match `components`. Write `"#rrggbb"`; `migrate.py` fills in `components` | `{ "colorSpace": "srgb", "components": [0.5569, 0.5647, 0.9608], "hex": "#8e90f5" }` |
 | `dimension`   | object: `value` + `unit` [`px` / `rem`] | `{ "value": 16, "unit": "px" }`  |
 | `number`      | unitless number             | `1.5` [line-height, opacity 0–1, z-index]   |
 | `fontWeight`  | number                      | `500`                                       |

@@ -2,6 +2,7 @@
 """Rewrite a GTC token tree from the DTCG draft string notation to DTCG 2025.10, in place.
 
   color      "#6366f1" / "#0000001a"   → { colorSpace: "srgb", components: [r, g, b], alpha?, hex: "#rrggbb" }
+             { colorSpace, hex } (no components) → the same, alpha kept
   dimension  "16px" / "1rem" / 16      → { value: 16, unit: "px" }
   duration   "200ms" / "0.2s"          → { value: 200, unit: "ms" }
   fontFamily "Inter, sans-serif"       → ["Inter", "sans-serif"]
@@ -38,6 +39,9 @@ def unit(v, units, default):
 def conv(t, v):
     if isinstance(v, str) and REF.match(v): return v
     if t == "color" and isinstance(v, str): return color(v)
+    if t == "color" and isinstance(v, dict) and "components" not in v and isinstance(v.get("hex"), str):
+        out = color(v["hex"])   # DTCG 2025.10 requires components; hex is only a fallback
+        return {**out, "alpha": v["alpha"]} if "alpha" in v and isinstance(out, dict) else out
     if t == "dimension": return unit(v, "px|rem", "px")
     if t == "duration": return unit(v, "ms|s", "ms")
     if t == "fontFamily" and isinstance(v, str) and "," in v: return [x.strip().strip("\"'") for x in v.split(",")]
@@ -69,6 +73,7 @@ def selftest():
     t = {"g": {"a": {"$type": "color", "$value": "#0000001a", "$extensions": {"mode": {"ocean": "#fff", "x": "{g.b}"}}},
                "b": {"$type": "dimension", "$value": "-0.2px"}, "c": {"$type": "duration", "$value": "200ms"},
                "d": {"$type": "fontFamily", "$value": "Inter, sans-serif"}, "e": {"$type": "dimension", "$value": "{g.b}"},
+               "h": {"$type": "color", "$value": {"colorSpace": "srgb", "hex": "#fb923c"}},
                "f": {"$type": "shadow", "$value": {"color": "#000000", "offsetX": "0px", "offsetY": "1px", "blur": "2px", "spread": "0px"}}}}
     migrate(t); once = json.dumps(t); migrate(t)
     assert json.dumps(t) == once, "second run changed the tree"
@@ -76,6 +81,7 @@ def selftest():
     assert g["a"]["$value"] == {"colorSpace": "srgb", "components": [0, 0, 0], "alpha": 0.102, "hex": "#000000"}, g["a"]
     assert g["a"]["$extensions"] == {MODE: {"ocean": {"colorSpace": "srgb", "components": [1, 1, 1], "hex": "#ffffff"}, "x": "{g.b}"}}
     assert g["b"]["$value"] == {"value": -0.2, "unit": "px"} and g["c"]["$value"] == {"value": 200, "unit": "ms"}
+    assert g["h"]["$value"] == {"colorSpace": "srgb", "components": [0.9843, 0.5725, 0.2353], "hex": "#fb923c"}, g["h"]
     assert g["d"]["$value"] == ["Inter", "sans-serif"] and g["e"]["$value"] == "{g.b}"
     assert g["f"]["$value"]["offsetY"] == {"value": 1, "unit": "px"} and g["f"]["$value"]["color"]["hex"] == "#000000"
     assert json.loads(dump(t)) == t
