@@ -65,7 +65,7 @@ Token files follow the DTCG Format Module 2025.10. For a set in the older string
 - **`template/README.md`**: the short how-to: the three groups and how to change a value. Enough for a retone or a new brand.
 - **`template/REFERENCE.md`**: the GTC rulebook. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or renaming a token.
 
-- **`.github/workflows/check.yml`**: CI. On every push it checks that the skill's template copy matches `template/`, both token sets pass `validate.py`, `css.py` writes every mode block, and the importer check passes.
+- **`.github/workflows/check.yml`**: CI. On every push it checks that the skill's template copy matches `template/`, both token sets pass `validate.py`, `css.py` writes every mode block, and the importer checks.
 
 ## Skill commands
 
