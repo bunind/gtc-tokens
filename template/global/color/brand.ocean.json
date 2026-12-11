@@ -1,0 +1,10 @@
+{
+  "global": {
+    "color": {
+      "brand": {
+        "2": {"$extensions": {"com.buninux.mode": {"ocean": {"colorSpace": "srgb", "components": [0.1333, 0.8275, 0.9333], "hex": "#22d3ee"}}}},
+        "3": {"$extensions": {"com.buninux.mode": {"ocean": {"colorSpace": "srgb", "components": [0.0549, 0.4549, 0.5647], "hex": "#0e7490"}}}}
+      }
+    }
+  }
+}

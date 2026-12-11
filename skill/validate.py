@@ -18,7 +18,8 @@ disagrees with its components (components is the colour, hex its fallback), a mo
 (size-unit.small, duration.fast, color.white, color.indigo, color.raw.2563eb), a theme aliasing a theme
 token or a component aliasing a component token, a theme mode on a component token or a size mode on a
 theme token, a theme/component name over five levels, a DTCG 2025.10 shape or unit
-broken anywhere (inside a shadow too; a $type set on a group applies to its tokens), or a root
+broken anywhere (inside a shadow too; a $type set on a group applies to its tokens), a value two
+files set differently (a brand file and color.json both setting ocean on one step), or a root
 that holds no tokens at all.
 A mode word appearing in a token path is fine — it can be a Classifier/Identifier naming
 a look or context slot.
@@ -66,17 +67,23 @@ def hex_off(t, v):
     want = [int(x) if x == int(x) else x for x in want]
     return want if [round(x * 255) for x in c] != [round(x * 255) for x in want] else None
 
-def deep_merge(dst, src):
+def deep_merge(dst, src, clashes=None, path=()):
+    """Files merge into one tree; a key two files set to different values is a clash (one would be lost)."""
     for k, v in src.items():
-        if isinstance(v, dict) and isinstance(dst.get(k), dict):
-            deep_merge(dst[k], v)
+        whole = k == "$value" or path[-1:] == (MODE,)   # a value is one unit: a colour object clashes once, not per field
+        if isinstance(v, dict) and isinstance(dst.get(k), dict) and not whole:
+            deep_merge(dst[k], v, clashes, path + (k,))
         else:
+            if clashes is not None and k in dst and dst[k] != v: clashes.append(".".join(path + (k,)))
             dst[k] = v
 
-def load():
+def load(errors=None):
     merged = {}
     for f in sorted([*HERE.glob("*/**/*.json"), *HERE.glob("tokens.json"), *HERE.glob("*.tokens.json")]):
-        deep_merge(merged, json.loads(f.read_text()))
+        clashes = []
+        deep_merge(merged, json.loads(f.read_text()), clashes)
+        if errors is not None:
+            errors += [f"set in two files with different values, one is lost ({f.relative_to(HERE)} and an earlier file): {c}" for c in clashes]
     return merged
 
 def walk(node, path, tokens, raws, nodes, typ=None):
@@ -254,7 +261,9 @@ def check(data):
     return tokens, errors
 
 def main():
-    tokens, errors = check(load())
+    clashes = []
+    tokens, errors = check(load(clashes))
+    errors = clashes + errors
     if errors:
         print("\n".join(errors)); sys.exit(1)
     print(f"OK: {len(tokens)} tokens — aliases resolve, alias direction holds, no raw values in theme/component, "
@@ -331,6 +340,11 @@ def selftest():
                     {"light": "{global.typography.font-weight.700}", "dark": "{global.typography.font-weight.700}"})}},
           "component": {"b": {"radius": al("dimension", "{global.radius.8}"), "weight": al("fontWeight", "{theme.b.weight}")}}}
     assert check(ok)[1] == [], check(ok)[1]
+    clashes = []   # a brand file and color.json both setting ocean on one step
+    deep_merge({"g": {"a": {"$value": 1, "$extensions": {MODE: {"ocean": {"hex": "#000000", "components": [0, 0, 0]}}}}}},
+               {"g": {"a": {"$extensions": {MODE: {"ocean": {"hex": "#ffffff", "components": [1, 1, 1]}}}}}}, clashes)
+    deep_merge({"g": {"a": {"$type": "color"}}}, {"g": {"a": {"$type": "color"}}}, clashes)   # same value twice is no clash
+    assert clashes == ["g.a.$extensions.com.buninux.mode.ocean"], clashes
     print("selftest OK")
 
 if __name__ == "__main__":

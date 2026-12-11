@@ -90,8 +90,8 @@ def header(data):
             ramp, _, step = p[len("global.color."):].partition(".")
             label = ", ".join(sorted(modes if None in reads[p] else reads[p], key=lambda m: (m not in DEFAULT_MODES, m)))
             ramps.setdefault(ramp, []).append((step, label))
-    def runs(steps):   # 0 1 2 4 → 0–2, 4 (consecutive in the ramp's own order)
-        order = [p.rsplit(".", 1)[-1] for p in every if p.startswith("global.color.")]
+    def runs(ramp, steps):   # 0 1 2 4 → 0–2, 4 (consecutive in the ramp's own order)
+        order = [p.rsplit(".", 1)[-1] for p in every if p.startswith(f"global.color.{ramp}.")]
         out = []
         for st, lab in steps:
             if out and out[-1][2] == lab and order.index(st) == order.index(out[-1][1]) + 1: out[-1][1] = st
@@ -99,14 +99,14 @@ def header(data):
         groups = {}
         for a, b, lab in out: groups.setdefault(lab, []).append(a if a == b else f"{a}–{b}")
         return ", ".join(f"{', '.join(v)} [{lab}]" if lab else ", ".join(v) for lab, v in groups.items())
-    read = "; ".join(f"{r}: {runs(st)}" for r, st in ramps.items()) or "none"
+    read = "; ".join(f"{r}: {runs(r, st)}" for r, st in ramps.items()) or "none"
     return ["/* Generated from the GTC token tree by css.py — do not edit; change the tokens and rerun.",
             "   Rebuild: python3 migrate.py . && python3 validate.py && python3 css.py",
             '   Colours: write "#rrggbb"; the rebuild fills in components.',
             f"   Brands (modes on global.*): {', '.join(brands) or 'none yet'}.",
             f"   Colour steps Theme reads: {read}.",
-            "   Retone for everyone: edit those steps' $value. For one brand: add that brand's mode on them.",
-            "   Rules: README.md */"]
+            "   Retone for everyone: edit those steps' $value. For one brand: set them in global/color/brand.<name>.json.",
+            "   How to change a value: README.md. Rules: REFERENCE.md */"]
 
 def emit(root, warn=lambda m: print("warning: " + m, file=sys.stderr)):
     data = load(root)
@@ -133,17 +133,14 @@ def selftest():
     with tempfile.TemporaryDirectory() as d:
         root = pathlib.Path(d)
         for g in ("global", "theme", "component"): shutil.copytree(here / "template" / g if (here / "template").exists() else here / g, root / g)
-        color = root / "global/color/color.json"
-        c = json.loads(color.read_text()); c["global"]["color"]["brand"]["3"]["$extensions"] = {MODE: {"ocean": {"colorSpace": "srgb", "components": [0.0549, 0.4549, 0.5647], "hex": "#0e7490"}}}
-        color.write_text(json.dumps(c))
         warns = []
         css = emit(root, warns.append)
     assert not warns, warns
-    assert "Brands (modes on global.*): ocean." in css and "brand: 2 [dark], 3 [light]." in css, css.split("*/")[0]
+    assert "Brands (modes on global.*): ocean." in css and "brand: 2 [dark], 3 [light]" in css and "base: 0, 3, 6, 9–10 [light, dark], 1–2, 4 [light]" in css, css.split("*/")[0]
     assert '--theme-surface-page: var(--global-color-base-1);' in css, "theme default not in :root"
     assert ':root, [data-brand], [data-theme="light"] {\n' in css, "theme/component defaults not redeclared per brand"
     assert '[data-theme="dark"], .dark, [data-theme="dark"] [data-brand], .dark [data-brand] {' in css and '--theme-surface-page: var(--global-color-base-10);' in css, "dark block"
-    assert '\n[data-brand="ocean"] {\n  --global-color-brand-3: #0e7490;\n}' in css, "brand block"
+    assert '\n[data-brand="ocean"] {\n  --global-color-brand-2: #22d3ee;\n  --global-color-brand-3: #0e7490;\n}' in css, "brand block (brand file)"
     assert '[data-component="button"][data-size="small"] {' in css, "size block"
     assert 'cubic-bezier(0, 0, 1, 1)' in css and '0px 1px 2px 0px #0000001a' in css, "composite values"
     print("selftest OK")

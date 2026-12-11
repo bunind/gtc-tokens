@@ -2,7 +2,7 @@
 
 > **Source of truth:** [buninux.com/design-tokens](https://buninux.com/design-tokens) — the canonical GTC spec. Consult it if anything here is ambiguous.
 
-A design system's token starter built on the **GTC model** [Global / Theme / Component]. This README is written for AI agents: read it before adding, editing, or wiring a token.
+A design system's token starter built on the **GTC model** [Global / Theme / Component]. This file (`REFERENCE.md` in a project) is written for AI agents: read it before adding, renaming, or wiring a token. To change a value only, the project's short `README.md` is enough.
 
 ## What GTC model is
 
@@ -40,6 +40,7 @@ Three top-level folders = the three groups. Each scale / component is its own fo
 gtc-tokens-template/
 ├── global/                         [primitives · no aliases, one folder per token type]
 │   ├── color/color.json            [palettes + opacity]
+│   ├── color/brand.ocean.json      [one brand: its mode values only]
 │   ├── typography/typography.json
 │   ├── effects/effects.json        [shadow + blur]
 │   ├── radius/radius.json
@@ -59,7 +60,7 @@ gtc-tokens-template/
     └── input/input.json
 ```
 
-Every file keeps the full name-path [`global.color…`, `theme.button…`] so aliases resolve when the files are merged. Merge order doesn't matter.
+Every file keeps the full name-path [`global.color…`, `theme.button…`] so aliases resolve when the files are merged. Merge order doesn't matter: two files may add to one token [a brand file adds its mode to a step in `color.json`], but never set the same key to different values. `validate.py` fails on that, because one value would be lost.
 
 ## Modes
 
@@ -106,7 +107,7 @@ Modes live under `$extensions`, in the vendor key `com.buninux.mode` [DTCG asks 
          "ocean": { "colorSpace": "srgb", "components": [0.0549, 0.4549, 0.5647], "hex": "#0e7490" } } } }
 ```
 
-Theme tokens keep aliasing the same Global steps per theme mode, so light, dark and every size come out right for every brand with no new theme lines: brand, theme and size stay three independent switches and never multiply. A brand that needs a different dark look gets different values on the Global steps the dark mode aliases — never a combined mode [`ocean-dark`] and never a brand mode on a Theme token. A brand overrides only the steps it changes; the rest fall back to the default brand. In CSS a brand is one block of Global overrides [`[data-brand="ocean"] { --global-color-brand-3: #0e7490; }`]. Like every mode, it switches on the page root or on a single element: `css.py` declares the Theme and Component defaults again on each `[data-brand]` element so they pick up its Global values.
+Theme tokens keep aliasing the same Global steps per theme mode, so light, dark and every size come out right for every brand with no new theme lines: brand, theme and size stay three independent switches and never multiply. A brand that needs a different dark look gets different values on the Global steps the dark mode aliases — never a combined mode [`ocean-dark`] and never a brand mode on a Theme token. A brand overrides only the steps it changes; the rest fall back to the default brand. Each brand lives in its own file, `global/color/brand.<name>.json`, holding only its mode values on the steps it changes [`"3": {"$extensions": {"com.buninux.mode": {"ocean": "#0e7490"}}}`]; `$type` and `$value` stay in `color.json`, and the files merge into one token. In CSS a brand is one block of Global overrides [`[data-brand="ocean"] { --global-color-brand-3: #0e7490; }`]. Like every mode, it switches on the page root or on a single element: `css.py` declares the Theme and Component defaults again on each `[data-brand]` element so they pick up its Global values.
 
 ## Alias direction
 
@@ -141,7 +142,7 @@ Global holds raw values and aliases nothing. Theme and Component never store raw
 
 - *"Change the brand color / a primitive"* → edit `global/color/color.json` [or the relevant `global/<token-type>`]. Every token that aliases it updates automatically.
 - *"Make the button bigger / retune a size"* → edit `component/button/button.json`; point the `size` / `spacing-gap` mode values at different `{global.size-unit.*}`.
-- *"Add a second brand"* → give a brand mode to every Global step the Theme aliases for that look, in every theme mode [light aliases `global.color.brand.3`, dark aliases `brand.2`: `brand.3` → `ocean: #0e7490`, `brand.2` → `ocean: #22d3ee`]; Theme and Component are not touched [see Modes]. A step left out keeps the default brand in that theme mode.
+- *"Add a second brand"* → copy `global/color/brand.ocean.json` to `brand.<name>.json`, rename the `ocean` keys and set a value on every Global step the Theme aliases for that look, in every theme mode [light aliases `global.color.brand.3`, dark aliases `brand.2`: `brand.3` → `ocean: #0e7490`, `brand.2` → `ocean: #22d3ee`]; Theme and Component are not touched [see Modes]. A step left out keeps the default brand in that theme mode.
 - *"Add a dark-mode value for X"* → in the theme token, set `dark` under `$extensions["com.buninux.mode"]`; keep `$value` mirroring the `light` value [see Modes].
 - *"Add a danger / semantic variant"* → add a theme token aliasing `{global.color.red.3}` [e.g. `theme.button.danger.surface`] — the variant's look is complete in Theme; Component holds no color tokens to repoint.
 - *"Add a new component [e.g. card]"* → copy `component/button/` to `component/card/`, rename the `button` key to `card`, repoint the structural aliases at `{global.*}` per size mode [e.g. `component.card.radius` from `{global.radius.*}`], and add `theme/card/` if it needs its own look [e.g. `theme.card.surface`].

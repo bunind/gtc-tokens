@@ -66,7 +66,8 @@ Token files follow the DTCG Format Module 2025.10. For a set in the older string
 
 - **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Rebuild with `python3 migrate.py . && python3 validate.py && python3 css.py`: `migrate.py` fills in colour `components` from `"#rrggbb"`, `validate.py` checks the set against the GTC model, `css.py` writes `tokens.css`.
 
-- **`template/README.md`**: the GTC rulebook, written for AI agents. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or editing a token.
+- **`template/README.md`**: the short how-to: the three groups and how to change a value. Enough for a retone or a new brand.
+- **`template/REFERENCE.md`**: the GTC rulebook, written for AI agents. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or renaming a token.
 
 - **`.github/workflows/check.yml`**: CI for maintainers. On every push it confirms the skill's bundled copy of the template hasn't drifted from `template/`, that both token sets still pass `validate.py`, that `css.py` still writes every mode block, and that the `:import` extractor still produces a valid tree from its fixture.
 

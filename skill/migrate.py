@@ -7,7 +7,8 @@
   duration   "200ms" / "0.2s"          → { value: 200, unit: "ms" }
   fontFamily "Inter, sans-serif"       → ["Inter", "sans-serif"]
   shadow     colour and lengths inside → the shapes above
-  modes      $extensions.mode          → $extensions["com.buninux.mode"]
+  modes      $extensions.mode          → $extensions["com.buninux.mode"]; a token holding only modes
+             (a brand file) takes its $type from the file that holds its $value
 
 Aliases and values already in the new shape are left alone, so a second run changes nothing.
 Run: python3 migrate.py <token-root>     (every *.json under it)
@@ -50,22 +51,32 @@ def conv(t, v):
         return {k: conv("color" if k == "color" else "dimension", x) if k != "inset" else x for k, x in v.items()}
     return v
 
-def migrate(node):
+def types(node, path=(), out=None):
+    """path -> $type of every token, so a file holding only modes (brand.ocean.json) knows its types."""
+    out = {} if out is None else out
+    if isinstance(node, dict):
+        if "$type" in node and "$value" in node: out[path] = node["$type"]
+        for k, v in node.items():
+            if not k.startswith("$"): types(v, path + (k,), out)
+    return out
+
+def migrate(node, known=None, path=()):
     if not isinstance(node, dict): return
-    if "$value" in node:
-        t = node.get("$type")
-        node["$value"] = conv(t, node["$value"])
-        ext = node.get("$extensions")
-        if isinstance(ext, dict) and ("mode" in ext or MODE in ext):
+    ext = node.get("$extensions")
+    has_modes = isinstance(ext, dict) and ("mode" in ext or MODE in ext)
+    if "$value" in node or has_modes:
+        t = node.get("$type") or (known or {}).get(path)
+        if "$value" in node: node["$value"] = conv(t, node["$value"])
+        if has_modes:
             modes = ext.pop("mode") if "mode" in ext else ext[MODE]
             ext[MODE] = {k: conv(t, x) for k, x in modes.items()}
         return
     for k, v in node.items():
-        if not k.startswith("$"): migrate(v)
+        if not k.startswith("$"): migrate(v, known, path + (k,))
 
 # one token per line, groups indented: the tree stays readable with object values
 def dump(n, d=0):
-    if not isinstance(n, dict) or "$value" in n: return json.dumps(n, ensure_ascii=False)
+    if not isinstance(n, dict) or "$value" in n or "$extensions" in n: return json.dumps(n, ensure_ascii=False)
     pad = "  " * (d + 1)
     return "{\n" + ",\n".join(f"{pad}{json.dumps(k)}: {dump(v, d + 1)}" for k, v in n.items()) + "\n" + "  " * d + "}"
 
@@ -85,17 +96,22 @@ def selftest():
     assert g["d"]["$value"] == ["Inter", "sans-serif"] and g["e"]["$value"] == "{g.b}"
     assert g["f"]["$value"]["offsetY"] == {"value": 1, "unit": "px"} and g["f"]["$value"]["color"]["hex"] == "#000000"
     assert json.loads(dump(t)) == t
+    brand = {"g": {"a": {"$extensions": {MODE: {"ocean": "#0e7490"}}}}}   # a brand file: modes only, $type lives in color.json
+    migrate(brand, types({"g": {"a": {"$type": "color", "$value": "#fff"}}}))
+    assert brand["g"]["a"]["$extensions"][MODE]["ocean"]["hex"] == "#0e7490", brand
     print("selftest OK")
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--selftest"]: selftest(); sys.exit()
     if len(sys.argv) < 2: sys.exit(__doc__)
-    changed = 0
-    for f in sorted(pathlib.Path(sys.argv[1]).rglob("*.json")):
-        if f.name.startswith("_") or "node_modules" in f.parts: continue
+    changed, files = 0, [f for f in sorted(pathlib.Path(sys.argv[1]).rglob("*.json"))
+                         if not f.name.startswith("_") and "node_modules" not in f.parts]
+    known = {}
+    for f in files: types(json.loads(f.read_text()), out=known)
+    for f in files:
         tree = json.loads(f.read_text())
         before = json.dumps(tree)
-        migrate(tree)
+        migrate(tree, known)
         if json.dumps(tree) != before:
             f.write_text(dump(tree) + "\n"); changed += 1
     print(f"migrated {changed} file(s) to DTCG 2025.10")

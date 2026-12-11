@@ -87,13 +87,13 @@ Six commands, four option slots: order by context and drop the least relevant �
 
 Use the matching verb per action — `created` / `deleted` / `moved` — and for a move show `from:` and `to:` paths. If the validator fails, show its error instead of the success message.
 
-A new brand: give a brand mode to **every** Global step the Theme aliases for the look that changes, in every theme mode — list them first (`grep` the Theme for `{global.color.brand.`), e.g. light aliases `brand.3` and dark aliases `brand.2`, so ocean needs both. A step left out keeps the default brand in that mode; say which steps you set and which you left.
+A new brand: copy `global/color/brand.ocean.json` to `global/color/brand.<name>.json` and rename the mode key; give it a value on **every** Global step the Theme aliases for the look that changes, in every theme mode — list them first (`grep` the Theme for `{global.color.brand.`), e.g. light aliases `brand.3` and dark aliases `brand.2`, so ocean needs both. A step left out keeps the default brand in that mode; say which steps you set and which you left.
 
 ## :new — bootstrap a project
 
 1. Ask the user for the target folder; create it if missing.
 2. If it already contains `global/`, `theme/`, or `component/` — stop and report. Never overwrite an existing token set.
-3. Copy `<skill-dir>/template/` contents into it, plus `<skill-dir>/migrate.py`, `<skill-dir>/validate.py`, `<skill-dir>/css.py` and `<skill-dir>/reference.md` (rename to `README.md`).
+3. Copy `<skill-dir>/template/` contents into it, plus `<skill-dir>/migrate.py`, `<skill-dir>/validate.py`, `<skill-dir>/css.py` and `<skill-dir>/reference.md` (rename to `REFERENCE.md`). The template's own `README.md` is the short how-to; it sends agents to `REFERENCE.md` before adding or renaming a token.
 4. Run `python3 migrate.py . && python3 validate.py && python3 css.py` in the new root (writes `tokens.css`); report the token count, the tree and the CSS path.
 
 ## :import — extract tokens from a Tailwind v4 codebase
