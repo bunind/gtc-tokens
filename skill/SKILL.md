@@ -1,6 +1,6 @@
 ---
 name: gtc-tokens
-description: Audit, create, sync, import, or bootstrap GTC (Global/Theme/Component) design tokens. Use when the user types /gtc-tokens (with :audit, :create, :new, :sync, or :import), asks to review design tokens, mentions the GTC model or token taxonomy, wants a new token set from the GTC starter template, or wants tokens extracted from an existing Tailwind/shadcn codebase.
+description: Audit, create, sync, import, or bootstrap GTC (Global/Theme/Component) design tokens, as a JSON token tree or as GTC lite (one hand-edited tokens.css). Use when the user types /gtc-tokens (with :audit, :create, :new, :sync, or :import), asks to review design tokens, mentions the GTC model or token taxonomy, wants a new token set from the GTC starter template, or wants tokens extracted from an existing Tailwind/shadcn codebase.
 ---
 
 # GTC Tokens
@@ -10,7 +10,7 @@ Operate design token sets built on the GTC model. The rulebook is `reference.md`
 ## Startup (every invocation)
 
 1. Read `reference.md`.
-2. Locate the **token root**: a folder containing `global/` + `theme/` + `component/`, or a single `tokens.json` / `*.tokens.json`. Search the cwd, then ask the user if nothing is found. `:new` skips this — it creates the root.
+2. Locate the **token root**: a folder containing `global/` + `theme/` + `component/`, or a single `tokens.json` / `*.tokens.json`. Search the cwd, then ask the user if nothing is found. `:new` skips this — it creates the root. A folder with no JSON tree whose `tokens.css` starts with `/* GTC lite. This file is the source` is a **lite root**: follow "GTC lite" below for every command.
 3. Route on the command word. Accept it in any form the user types — normalize by lowercasing and stripping a leading `:` or `/gtc-tokens` prefix, then match the bare word `audit` / `create` / `new` / `sync` / `import` / `css`. All of these route to `:sync`: `/gtc-tokens:sync`, `/gtc-tokens :sync`, `/gtc-tokens sync`, and a bare arg of `sync` or `:sync`. No command word, or an unrecognized one → show the menu.
 
 **Output convention:** every data set shown to the user — audit findings, sync diffs, mapping proposals, created-token lists, bootstrap trees — is rendered as vertical records, never wide multi-column tables (they wrap unreadably in narrow terminals). One record per token/finding, one `label: value` line per field. Separate records with a single blank line — no divider lines. Fence as ` ```yaml ` so the field labels (`token:`, `value:`, `modes:`) get the highlighter's key color, and keep the `{}` braces on alias values so they read as real token references:
@@ -91,10 +91,24 @@ A new brand: copy `global/color/brand.ocean.json` to `global/color/brand.<name>.
 
 ## :new — bootstrap a project
 
-1. Ask the user for the target folder; create it if missing.
+1. Ask the user for the target folder; create it if missing. Ask which package via `AskUserQuestion`: `Full` (JSON token tree, built into `tokens.css`; what Figma sync, `:sync` and `:import` need) or `Lite` (one hand-edited `tokens.css`, no build). `Lite` → "GTC lite" below; the steps here are the full package.
 2. If it already contains `global/`, `theme/`, or `component/` — stop and report. Never overwrite an existing token set.
 3. Copy `<skill-dir>/template/` contents into it, plus `<skill-dir>/migrate.py`, `<skill-dir>/validate.py`, `<skill-dir>/css.py` and `<skill-dir>/reference.md` (rename to `REFERENCE.md`). The template's own `README.md` is the short how-to; it sends agents to `REFERENCE.md` before adding or renaming a token.
 4. Run `python3 migrate.py . && python3 validate.py && python3 css.py` in the new root (writes `tokens.css`); report the token count, the tree and the CSS path.
+
+## GTC lite — one hand-edited tokens.css
+
+The same model, names and selectors as the full package, kept in one file. `tokens.css` is the source: there is no JSON tree and nothing is generated. `lite.py` reads the file back into a token tree and runs `validate.py`'s checks on it, so every rule in `reference.md` applies unchanged.
+
+Which package a root is comes from what is on disk, never from its size: a JSON tree (`global/` + `theme/` + `component/`, or `tokens.json`) is a full root, and a `tokens.css` there is generated. No tree and the marker line is a lite root. A tree **and** the marker line: the full package wins — say the move to JSON is half done and that `css.py` must rewrite `tokens.css`; change nothing until the user confirms.
+
+- `:new` → `python3 <skill-dir>/lite.py --new <dir>`. Writes `tokens.css` only: every Theme and Component token of the template, the Global steps they point at, each colour ramp whole. A token type the product does not use stays out until a token needs it. Then run the check below; report the token count and the path.
+- `:audit` → mechanical pass is `python3 <skill-dir>/lite.py <root>`; the rule pass is unchanged. A CSS name cannot tell a dot from a hyphen, so `lite.py` reads a hyphen as a level break unless the level is one the template uses (`size-unit`, `font-size`, `spacing-gap`) or a component named in a size block. A `more than 5 levels` finding on a name with a two-word level is that limit, not a rule break: say so.
+- `:create` → edit `tokens.css` by hand, following its header and the same recipes: a raw value goes in `:root` as a Global step; a Theme or Component token goes in the defaults block (`:root, [data-brand], [data-theme="light"]`) as a `var()` to a Global step, and once more in each theme or size block where it differs; a brand is a `[data-brand="<name>"]` block of Global steps. Keep the selectors exactly as written. No `migrate.py`, no `css.py`. Finish with `lite.py <root>` and the same confirmation.
+- `:css` → **refuse**: on a lite root `css.py` would overwrite the source file. Say the file is already the CSS.
+- `:sync`, `:import`, Figma variables → these need the JSON tree. Say so and offer the move to the full package; run it only on a yes.
+
+**Move to the full package** (one way): `python3 <skill-dir>/lite.py --json <root>` writes the tree beside `tokens.css` in the template's layout (one file per folder, one file per brand) and checks that the tree writes the same CSS back. Show the user every token whose name holds a level split by the hyphen rule above and confirm the split (`spacing.gap` or `spacing-gap`); fix the keys in the JSON before going on. Then copy `migrate.py`, `validate.py`, `css.py`, `reference.md` (as `REFERENCE.md`) and the template's `README.md` into the root and run `python3 validate.py && python3 css.py`. `tokens.css` is generated from then on.
 
 ## :import — extract tokens from a Tailwind v4 codebase
 
@@ -134,4 +148,4 @@ A = the source (incoming tokens — another `.json`, or a `/tokens-sync` DTCG ex
 
 ## :css — write tokens.css
 
-`python3 <skill-dir>/css.py <token-root> [out.css]` (default `<token-root>/tokens.css`). Every token becomes a CSS variable named by its path (`theme.button.surface` → `--theme-button-surface`), aliases become `var()`. Defaults go in `:root` (Theme and Component defaults are declared again on every `[data-brand]` element); a brand mode on Global → `[data-brand="<brand>"]`; a theme mode → `[data-theme="dark"], .dark`; a size mode → `[data-component="<component>"][data-size="<size>"]`. Report the path and any warning it prints. Tell the user how to switch: every mode works on the page root or on one element — `data-theme` / `class="dark"`, `data-brand`, and `data-component` + `data-size` on the component's own element.
+`python3 <skill-dir>/css.py <token-root> [out.css]` (default `<token-root>/tokens.css`). Every token becomes a CSS variable named by its path (`theme.button.surface` → `--theme-button-surface`), aliases become `var()`. Defaults go in `:root` (Theme and Component defaults are declared again on every `[data-brand]` element); a brand mode on Global → `[data-brand="<brand>"]`; a theme mode → `[data-theme="dark"], .dark`; a size mode → `[data-component="<component>"][data-size="<size>"]`. Never run it on a lite root (see "GTC lite"): there the file is the source. Report the path and any warning it prints. Tell the user how to switch: every mode works on the page root or on one element — `data-theme` / `class="dark"`, `data-brand`, and `data-component` + `data-size` on the component's own element.

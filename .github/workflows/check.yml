@@ -23,6 +23,8 @@ jobs:
         run: |
           python3 skill/css.py --selftest
           python3 template/css.py --selftest
+      - name: lite file check
+        run: python3 skill/lite.py --selftest
       - uses: actions/setup-node@v4
         with:
           node-version: 20

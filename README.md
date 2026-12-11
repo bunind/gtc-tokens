@@ -46,11 +46,22 @@ Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-br
 
 Token files follow the DTCG Format Module 2025.10. For a set in the older string notation, run `python3 skill/migrate.py <token-root>`. Figma variables come in through [tokens-sync](https://github.com/bunind/tokens-sync), and `:sync` reads its export.
 
+## GTC lite
+
+For a small system, `:new` can write GTC lite instead: one `tokens.css` that you edit by hand, with no JSON tree and no build. It uses the same model, token names and selectors, and `:audit` checks it against the same rules.
+
+- Pick lite when the tokens live in one codebase and CSS variables are all you need.
+- Pick the full package when a tool needs the tokens as JSON: Figma variables, `:sync` or `:import`.
+
+To move from lite to the full package, ask the skill for it, or run `python3 skill/lite.py --json <folder>`. It writes the JSON tree from the file, and `tokens.css` is generated from then on.
+
 ## What's here
 
 - **`skill/`**: the `/gtc-tokens` Claude Code skill. It bundles its own copy of the template so `:new` works standalone, and that copy stays identical to `template/`.
 
 - **`skill/rules.md`**: the GTC rules quoted word for word from the [design tokens article](https://buninux.com/design-tokens), with which ones `validate.py` enforces. The skill follows the article only through these rules.
+
+- **`skill/lite.py`**: GTC lite. It writes the lite `tokens.css` from the template, checks one with `validate.py`'s rules, and writes the JSON tree from one.
 
 - **`skill/import/`**: the `:import` extractor — `import.mjs` and `check.mjs`, which runs it against a shadcn button fixture and asserts the routing still holds. Run it after any change to `import.mjs`:
 
@@ -65,7 +76,7 @@ Token files follow the DTCG Format Module 2025.10. For a set in the older string
 - **`template/README.md`**: the short how-to: the three groups and how to change a value. Enough for a retone or a new brand.
 - **`template/REFERENCE.md`**: the GTC rulebook. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or renaming a token.
 
-- **`.github/workflows/check.yml`**: CI. On every push it checks that the skill's template copy matches `template/`, both token sets pass `validate.py`, `css.py` writes every mode block, and the importer checks.
+- **`.github/workflows/check.yml`**: CI. On every push it checks that the skill's template copy matches `template/`, both token sets pass `validate.py`, `css.py` writes every mode block, the lite file reads back as the tree it came from, and the importer checks.
 
 ## Skill commands
 
