@@ -14,7 +14,7 @@ Design tokens in three groups. Each folder path is a token name (`theme/surface`
 - Rebrand the primary: the primary is `theme.button.primary.surface`. Edit the `brand` steps the header lists for it (one per theme mode) in `global/color/color.json`. For one named brand, edit them in its `global/color/brand.<name>.json`.
 - Add a brand: copy `global/color/brand.ocean.json` to `brand.<name>.json`, rename the `ocean` keys and set the values. Set every step the header lists under `brand`. Theme and Component stay as they are.
 - Redesign one theme: edit that mode's key (`dark`) under `$extensions["com.buninux.mode"]` in the `theme/` files.
-- Retone neutrals: point the Theme tokens at other `base` steps, mode by mode. `base` runs light to dark.
+- Retone neutrals: point the Theme tokens at other `base` steps, mode by mode, in `theme/` only. `base` runs light to dark. Every brand follows, so no brand file changes.
 
 Write colours as `"#rrggbb"`. Then rebuild:
 
@@ -22,4 +22,14 @@ Write colours as `"#rrggbb"`. Then rebuild:
 python3 migrate.py . && python3 validate.py && python3 css.py
 ```
 
-Read `REFERENCE.md` before you add, rename or move a token. It holds the rules that `validate.py` enforces.
+The three scripts hold nothing you need to read to change a token.
+
+## Use a mode on a page
+
+A brand or a theme goes on `<html>` or on any one element.
+
+- A brand: `data-brand="ocean"`
+- A theme: `data-theme="dark"` or `class="dark"`
+- A size: `data-component="button"` and `data-size="small"` on the component's own element
+
+A new value or brand needs only this file. Read `REFERENCE.md` only to add, rename or move a token. It holds the rules that `validate.py` enforces.
