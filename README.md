@@ -1,26 +1,24 @@
 # GTC Design Tokens
 
-Skill and template for the **[GTC tokens model](https://buninux.com/design-tokens)**. GTC is a design token framework that helps product teams and AI manage and scale tokens in large-scale UI systems. The model solves four problems:
+Skill and template for the **[GTC tokens model](https://buninux.com/design-tokens)**. GTC is a design token framework that helps product teams and AI manage tokens in large-scale UI systems. The model solves four problems:
 
 - **Naming**: how to name tokens so they stay clear as the system grows.
 - **Composition**: how to group tokens so they're easy to manage and extend.
 - **Scope**: how far a change travels, so a value updates globally, per theme, or per component, and never further than it needs to.
 - **Predictability**: strict token groups make every level a logical position, so the next token name can be written without looking it up.
 
-You can teach AI to use the model by installing the `/gtc-tokens` skill.
-
 ## Using as a Claude Code skill
 
-If you use [Claude Code](https://claude.com/claude-code), clone this repo and copy the skill into your skills folder:
+Clone this repo and copy the skill into your skills folder:
 
 ```bash
 git clone https://github.com/bunind/gtc-tokens.git
 cp -r gtc-tokens/skill ~/.claude/skills/gtc-tokens
 ```
 
-Then in any Claude Code session, run `/gtc-tokens`. The skill lets you audit a token set against the GTC model, create tokens and components, sync with another `.json` file, import tokens out of a Tailwind codebase, start a new project from the bundled template, and write the tokens as one `tokens.css`.
+Then in any [Claude Code](https://claude.com/claude-code) session, run `/gtc-tokens`.
 
-If you plan to edit the skill, symlink it instead of copying — a copy drifts from the repo:
+If you plan to edit the skill, symlink it instead of copying:
 
 ```bash
 ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
@@ -38,7 +36,7 @@ Tailwind v4 is supported, but v3 is not, so upgrade the project to v4 before ini
 
 ## Using the tokens in code
 
-`python3 css.py` writes `tokens.css` with one CSS variable per token and aliases as `var()`. Every `:new` project gets a copy, and the skill reruns it after each change. It needs Python 3 only, no dependencies. Link the file once:
+`python3 css.py` writes `tokens.css` with one CSS variable per token and aliases as `var()`. Every `:new` project gets a copy, and the skill reruns it after each change. It needs Python 3 only. Link the file once:
 
 ```css
 .button { background: var(--theme-button-primary-surface); height: var(--component-button-size); }
@@ -50,11 +48,11 @@ Token files follow the DTCG Format Module 2025.10. For a set in the older string
 
 ## What's here
 
-- **`skill/`**: the `/gtc-tokens` Claude Code skill. Copy it into `~/.claude/skills/gtc-tokens/` to use. It bundles its own copy of the template so `:new` works standalone, and that copy stays identical to `template/`.
+- **`skill/`**: the `/gtc-tokens` Claude Code skill. It bundles its own copy of the template so `:new` works standalone, and that copy stays identical to `template/`.
 
 - **`skill/rules.md`**: the GTC rules quoted word for word from the [design tokens article](https://buninux.com/design-tokens), with which ones `validate.py` enforces. The skill follows the article only through these rules.
 
-- **`skill/import/`**: the `:import` extractor — `import.mjs` (no dependencies of its own) and `check.mjs`, which runs it against a shadcn button fixture and asserts the routing still holds. Run it after any change to `import.mjs`:
+- **`skill/import/`**: the `:import` extractor — `import.mjs` and `check.mjs`, which runs it against a shadcn button fixture and asserts the routing still holds. Run it after any change to `import.mjs`:
 
   ```
   mkdir -p /tmp/gtc-deps && cd /tmp/gtc-deps && echo '{"name":"d","private":true}' > package.json
@@ -65,9 +63,9 @@ Token files follow the DTCG Format Module 2025.10. For a set in the older string
 - **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Rebuild with `python3 migrate.py . && python3 validate.py && python3 css.py`: `migrate.py` fills in colour `components` from `"#rrggbb"`, `validate.py` checks the set against the GTC model, `css.py` writes `tokens.css`.
 
 - **`template/README.md`**: the short how-to: the three groups and how to change a value. Enough for a retone or a new brand.
-- **`template/REFERENCE.md`**: the GTC rulebook, written for AI agents. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or renaming a token.
+- **`template/REFERENCE.md`**: the GTC rulebook. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or renaming a token.
 
-- **`.github/workflows/check.yml`**: CI for maintainers. On every push it confirms the skill's bundled copy of the template hasn't drifted from `template/`, that both token sets still pass `validate.py`, that `css.py` still writes every mode block, and that the `:import` extractor still produces a valid tree from its fixture.
+- **`.github/workflows/check.yml`**: CI. On every push it checks that the skill's template copy matches `template/`, both token sets pass `validate.py`, `css.py` writes every mode block, and the importer check passes.
 
 ## Skill commands
 
