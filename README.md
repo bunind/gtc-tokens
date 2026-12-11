@@ -36,7 +36,7 @@ Tailwind v4 is supported, but v3 is not, so upgrade the project to v4 before ini
 
 ## Using the tokens in code
 
-`python3 css.py` writes `tokens.css` with one CSS variable per token and aliases as `var()`. Every `:new` project gets a copy, and the skill reruns it after each change. It needs Python 3 only. Link the file once:
+`python3 css.py` writes `tokens.css` with one CSS variable per token and aliases as `var()`. Every `:new` project gets a copy, and the skill reruns it after each change. It needs Python 3 only. In GTC lite there is no `css.py`: `tokens.css` is the file you edit. Link the file once:
 
 ```css
 .button { background: var(--theme-button-primary-surface); height: var(--component-button-size); }
@@ -84,8 +84,8 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 - `:create` — add tokens or a component.
 - `:sync` — sync tokens with another `.json` file.
 - `:import` — extract tokens from a Tailwind v4 codebase.
-- `:new` — start a new GTC project from the template.
-- `:css` — write the tokens as one `tokens.css`.
+- `:new` — start a new GTC project from the template, as the full package or as GTC lite.
+- `:css` — write the tokens as one `tokens.css` (full package only).
 
 ## License
 
