@@ -34,7 +34,7 @@ ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
 - The import's report lists unreachable classes and raw, off-scale and near-duplicate values.
 - `:sync` shows the diff and writes the files.
 
-Tailwind v3 is not supported, so upgrade to v4 first.
+Tailwind v4 is supported, but v3 is not, so upgrade the project to v4 before import.
 
 The importer uses `typescript`, `postcss` and `@tailwindcss/node` from your repo. If one is missing, pass `--deps <dir>`. A TypeScript 7 repo needs a `--deps` dir with `typescript@6`.
 
