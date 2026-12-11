@@ -22,8 +22,6 @@ Write colours as `"#rrggbb"`. Then rebuild:
 python3 migrate.py . && python3 validate.py && python3 css.py
 ```
 
-The three scripts hold nothing you need to read to change a token.
-
 ## Use a mode on a page
 
 A brand or a theme goes on `<html>` or on any one element.
