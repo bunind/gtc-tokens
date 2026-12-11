@@ -994,7 +994,7 @@ function build(inventory, compiled, resolver) {
         // a screen's look reads a Theme role: list the colour for a role, mint no screen token
         report.screenColors.push({ element: el, class: hit.cls, property: hit.prop, value: alias, alpha: alphaPct, from: src })
         return
-      } else if (!SHADCN || !bridgeCovers(r, compiled)) {
+      } else if (!SHADCN || !bridgeCovers(r)) {
         // raw-Tailwind color — needs a design role: propose, never guess. One token per variant
         // that uses the class (text-white on both primary and danger → two roles).
         for (const cl of classifiers) {
@@ -1232,7 +1232,7 @@ function build(inventory, compiled, resolver) {
   }
   return { tokens, report }
 }
-function bridgeCovers(r, compiled) {
+function bridgeCovers(r) {
   const n = r.varName || (r.colorMix && r.colorMix.inner.varName)
   return n ? SHADCN_BRIDGE[n] != null : false
 }
