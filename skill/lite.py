@@ -6,7 +6,7 @@ global/ theme/ component/ tree. The file uses the names and selectors css.py wri
 back into a token tree, and validate.py checks that tree against the same rules.
 
 Run: python3 lite.py <root | tokens.css>        check a lite file against the GTC rules
-     python3 lite.py --new <dir>                write a lite tokens.css from the starter template
+     python3 lite.py --new <dir>                write a lite tokens.css from the starter template, with drift.py beside it
      python3 lite.py --json <root | tokens.css> write the JSON tree beside it (the move to the full package)
      python3 lite.py --selftest"""
 import re, sys, shutil, pathlib
@@ -28,7 +28,8 @@ HEADER = MARKER + """: edit it by hand, nothing is generated.
    Retone neutrals: point the Theme tokens at other base steps, block by block. Every brand follows.
    Use a mode: data-brand="ocean", data-theme="dark" or class="dark" on <html> or on any one element;
    data-component="button" data-size="small" on the component's own element.
-   Check after an edit: /gtc-tokens audit */"""
+   Check after an edit: /gtc-tokens audit
+   After you change a colour run `python3 drift.py`: it lists the places in your code that write a changed token's colour by hand. */"""
 DEFAULTS = ':root, [data-brand], [data-theme="light"]'
 VAR = re.compile(r"var\((--[\w-]+)\)")
 LENGTH = r"-?[\d.]+(?:px|rem)"
@@ -239,7 +240,8 @@ def main(args):
         if (root / "tokens.css").exists() or has_tree(root): sys.exit(f"{root} already holds tokens; nothing written")
         root.mkdir(parents=True, exist_ok=True)
         (root / "tokens.css").write_text(new())
-        return print(f"wrote {root / 'tokens.css'}")
+        shutil.copy(HERE / "drift.py", root)   # the override check; it compares with the last committed tokens.css
+        return print(f"wrote {root / 'tokens.css'} and drift.py")
     to_tree = args[:1] == ["--json"]
     if len(args) != 1 + to_tree: sys.exit(__doc__)
     root = pathlib.Path(args[-1])

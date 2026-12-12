@@ -25,6 +25,8 @@ jobs:
           python3 template/css.py --selftest
       - name: lite file check
         run: python3 skill/lite.py --selftest
+      - name: lite override check
+        run: python3 skill/drift.py --selftest
       - uses: actions/setup-node@v4
         with:
           node-version: 20
