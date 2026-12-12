@@ -102,6 +102,7 @@ def header(data):
     read = "; ".join(f"{r}: {runs(r, st)}" for r, st in ramps.items()) or "none"
     return ["/* Generated from the GTC token tree by css.py — do not edit; change the tokens and rerun.",
             "   Rebuild: python3 migrate.py . && python3 validate.py && python3 css.py",
+            "   Then run `python3 drift.py` beside tokens.css. It lists the places in your code that write a changed token's colour by hand. The change does not reach them until you fix them.",
             '   Colours: write "#rrggbb"; the rebuild fills in components.',
             f"   Brands (modes on global.*): {', '.join(brands) or 'none yet'}.",
             f"   Colour steps Theme reads: {read}.",

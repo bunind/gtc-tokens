@@ -22,6 +22,8 @@ Write colours as `"#rrggbb"`. Then rebuild:
 python3 migrate.py . && python3 validate.py && python3 css.py
 ```
 
+Then run `python3 drift.py` in the folder that holds `tokens.css`. It lists the places in your code that write a changed token's colour by hand. The change does not reach them until you fix them.
+
 ## Use a mode on a page
 
 A brand or a theme goes on `<html>` or on any one element.

@@ -50,7 +50,7 @@ Token files follow the DTCG Format Module 2025.10. For a set in the older string
 
 For a small system, `:new` can write GTC lite instead: one `tokens.css` that you edit by hand, with no JSON tree and no build. It uses the same model, token names and selectors, and `:audit` checks it against the same rules.
 
-Lite comes with `drift.py`. After you change a colour, run `python3 drift.py`: it compares `tokens.css` with the last committed one and lists every place in your code that writes a changed token's colour by hand, so you see where the change does not reach.
+Both packages come with `drift.py`. After you change a colour, run `python3 drift.py`: it compares `tokens.css` with the last committed one and lists every place in your code that writes a changed token's colour by hand, so you see where the change does not reach.
 
 - Pick lite when the tokens live in one codebase and CSS variables are all you need.
 - Pick the full package when a tool needs the tokens as JSON: Figma variables, `:sync` or `:import`.
@@ -65,7 +65,7 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 
 - **`skill/lite.py`**: GTC lite. It writes the lite `tokens.css` from the template, checks one with `validate.py`'s rules, and writes the JSON tree from one.
 
-- **`skill/drift.py`**: the override check `:new` copies into a lite root. It finds the colours in your code that repeat a changed token by hand, written as hex, `rgb()`, `hsl()` or `oklch()`.
+- **`skill/drift.py`**: the override check `:new` copies beside `tokens.css`, in a lite root and a full one. It finds the colours in your code that repeat a changed token by hand, written as hex, `rgb()`, `hsl()` or `oklch()`.
 
 - **`skill/import/`**: the `:import` extractor — `import.mjs` and `check.mjs`, which runs it against a shadcn button fixture and asserts the routing still holds. Run it after any change to `import.mjs`:
 
@@ -75,7 +75,7 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
   node <repo>/skill/import/check.mjs /tmp/gtc-deps
   ```
 
-- **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Rebuild with `python3 migrate.py . && python3 validate.py && python3 css.py`: `migrate.py` fills in colour `components` from `"#rrggbb"`, `validate.py` checks the set against the GTC model, `css.py` writes `tokens.css`.
+- **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Rebuild with `python3 migrate.py . && python3 validate.py && python3 css.py`: `migrate.py` fills in colour `components` from `"#rrggbb"`, `validate.py` checks the set against the GTC model, `css.py` writes `tokens.css`. `drift.py` is the override check, run after a colour change.
 
 - **`template/README.md`**: the short how-to: the three groups and how to change a value. Enough for a retone or a new brand.
 - **`template/REFERENCE.md`**: the GTC rulebook. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or renaming a token.

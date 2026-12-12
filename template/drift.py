@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""GTC override check, for a lite root and a full one. Usage: python3 drift.py [folder ...] [--old <git ref | file>] [--all] [--selftest]
+
+A colour written by hand in the code that repeats a token's value does not follow the token. After you change
+a colour in tokens.css, this lists every such place, so you see where the change does not reach.
+
+- It compares tokens.css beside this file with the last committed one (git HEAD). In a full root tokens.css is
+  generated: commit it, rebuild after a change, then run this. --old names another commit
+  (--old main, --old HEAD~1) or a file that holds the earlier tokens. No file of its own is kept.
+- A token that holds another colour now, in any brand or theme, has changed. Every colour it held before is
+  looked for in the code, and so is every colour of a Theme or Component token the change adds: a place that
+  writes it by hand may stand for the new token. They are looked for written as hex, rgb(), hsl() or oklch().
+  Colour names, color-mix(), lab() and lch() are not read.
+- A token whose value is written as color(), which css.py writes for a wide-gamut colour, is not read either:
+  the run says how many, and a change to one of them is not checked.
+- A colour that an unchanged Theme or Component token also holds may belong to either: a hand-written white,
+  for one. Those are grouped by colour, up to 20 places each. --all lists every place.
+- With no folder it searches the project: the nearest folder above this file with .git or package.json.
+- A line that holds `drift-ok` is skipped: the value is meant to stay as written.
+- Exit 0: nothing found. Exit 1: places listed. Exit 2: nothing could be compared or searched.
+  Exit 3: only colours that an unchanged token holds too are left. Read them and report them; then the run is done.
+
+Nothing is edited. It knows tokens.css only, not the markup, the components or the framework."""
+import colorsys, itertools, math, os, re, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+SKIP = {"node_modules", "dist", "build", "out", "coverage", "vendor"}   # and every folder whose name starts with a dot
+EXT = {".html", ".htm", ".css", ".scss", ".sass", ".less", ".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".astro", ".mdx", ".svg"}
+COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch)\([^()]*\)")
+READS = "hex, rgb(), hsl() and oklch() are read; colour names, color-mix(), lab() and lch() are not"
+
+
+def colour(text):
+    """A colour as written -> ((r, g, b, a) in 0..255, tolerance per channel), or None when this does not read it."""
+    c = text.strip().lower()
+    if c.startswith("#"):
+        h = c[1:] if len(c) not in (4, 5) else "".join(x * 2 for x in c[1:])
+        if len(h) not in (6, 8) or not re.fullmatch(r"[0-9a-f]+", h): return None
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) + (int(h[6:8] or "ff", 16),), 0
+    m = re.fullmatch(r"(rgb|hsl|oklch)a?\(([^()]*)\)", c)
+    parts = [p for p in re.split(r"[\s,/_]+", m[2].strip()) if p] if m else []   # _ is a space in a Tailwind arbitrary value
+    if len(parts) not in (3, 4): return None
+    num = lambda x, whole: float(x[:-1]) / 100 * whole if x.endswith("%") else float(x)
+    try:   # `none`, calc(), var() and angles other than deg are not read
+        alpha = round(min(max(num(parts[3], 1), 0), 1) * 255) if len(parts) == 4 else 255
+        if m[1] == "rgb":
+            rgb, tol = [num(p, 255) / 255 for p in parts[:3]], int("%" in m[2] or "." in m[2])
+        elif m[1] == "hsl":
+            h, s, l = float(parts[0].removesuffix("deg")), num(parts[1], 1), num(parts[2], 1)
+            if not (parts[1].endswith("%") and parts[2].endswith("%")): return None
+            rgb, tol = colorsys.hls_to_rgb(h % 360 / 360, l, s), 2
+        else:
+            rgb, tol = oklch(num(parts[0], 1), num(parts[1], 0.4), float(parts[2].removesuffix("deg"))), 2
+    except ValueError:
+        return None
+    # ponytail: tolerance 2 of 255 for hsl() and oklch(), whose rounded numbers rarely land on the exact hex.
+    # Two tokens closer than that read as one colour; narrow it if a ramp ever holds such steps.
+    return tuple(round(min(max(x, 0), 1) * 255) for x in rgb) + (alpha,), tol
+
+
+def oklch(l, c, h):
+    """OKLCH -> sRGB in 0..1, unclamped (Ottosson's OKLab matrices)."""
+    a, b = c * math.cos(math.radians(h)), c * math.sin(math.radians(h))
+    l_, m_, s_ = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3, (l - 0.1055613458 * a - 0.0638541728 * b) ** 3, (l - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    lin = (4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+           -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+           -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_)
+    return [12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055 for x in lin]
+
+
+def blocks(css):
+    """-> ([(selector, body)] for the rules at the top level, the number of rules nested in @media and the like)."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    out, nested, depth, start = [], 0, 0, 0
+    for i, ch in enumerate(css):
+        if ch == "{":
+            depth += 1
+            if depth == 1: sel, body = css[start:i].rsplit(";", 1)[-1].strip(), i + 1
+            else: nested += 1
+        elif ch == "}" and depth:
+            depth -= 1
+            if not depth:
+                if not sel.startswith("@"): out.append((sel, css[body:i]))
+                start = i + 1
+    return out, nested
+
+
+def colours(css):
+    """(brand, theme, token) -> (r, g, b, a), for every brand and theme block the file holds. '' is the default."""
+    base, brands, themes = {}, {}, {}
+    for sel, body in blocks(css)[0]:
+        d = dict(re.findall(r"(--[\w-]+)\s*:\s*([^;{}]+?)\s*(?:;|$)", body))
+        brand, theme = re.search(r'\[data-brand="([\w-]+)"\]', sel), re.search(r'\[data-theme="([\w-]+)"\]', sel)
+        if ":root" in sel: base.update(d)
+        elif "data-component" in sel: continue   # sizes: lengths, not colours
+        elif brand: brands.setdefault(brand[1], {}).update(d)
+        elif theme: themes.setdefault(theme[1], {}).update(d)
+    out = {}
+    for (b, bd), (t, td) in itertools.product([("", {}), *brands.items()], [("", {}), *themes.items()]):
+        env = {**base, **bd, **td}
+        for name, v in env.items():
+            for _ in range(20):   # follow var() to the raw value
+                m = re.fullmatch(r"var\((--[\w-]+)\)", v)
+                if not m: break
+                v = env.get(m[1], "")
+            if colour(v): out[b, t, name] = colour(v)[0]
+    return out
+
+
+def stale(now, before):
+    """-> (listed, shared): colour -> the changed tokens that held it.
+    A token that holds another colour now, in any brand or theme, has changed, and an element that writes one of its
+    colours by hand is pinned out of it. A new brand or theme is compared with the one it falls back to. `shared`
+    holds the colours that a Theme or Component token which did not change holds as well."""
+    new, old = colours(now), colours(before)
+    brands, themes = {k[0] for k in old}, {k[1] for k in old}
+    was = lambda b, t, name: old.get((b if b in brands else "", t if t in themes else "", name))
+    changed = {k[2] for k, c in new.items() if was(*k) not in (None, c)}
+    kept = {c for (_, _, name), c in old.items() if name not in changed and not name.startswith("--global-")}
+    listed, shared = {}, {}
+    for (_, _, name), c in old.items():
+        if name in changed: (shared if c in kept else listed).setdefault(c, set()).add(name)
+    added = {k[2] for k in new} - {k[2] for k in old}   # a new Theme or Component token: hand-written copies of its colours may stand for it
+    for (_, _, name), c in new.items():
+        if name in added and not name.startswith("--global-"): (shared if c in kept else listed).setdefault(c, set()).add(name)
+    return listed, shared
+
+
+def find(text, old):
+    """A colour as written -> the colour of `old` it repeats, or None."""
+    got = colour(text)
+    if not got: return None
+    c, tol = got
+    return c if c in old else next((o for o in old if tol and max(abs(x - y) for x, y in zip(c, o)) <= tol), None)
+
+
+def unread(css):
+    """The number of token values written as color(): css.py writes those for a colour outside sRGB."""
+    return len(re.findall(r"--[\w-]+\s*:\s*color\(", re.sub(r"/\*.*?\*/", "", css, flags=re.S)))
+
+
+def project(root):
+    return next((p for p in (root, *root.parents) if (p / ".git").exists() or (p / "package.json").exists()), root)
+
+
+def scan(dirs, old, own):
+    """-> ([(file, line number, text as written, colour)], files searched)."""
+    hits, files = [], 0
+    for d in dirs:
+        for at, subs, names in os.walk(d):
+            subs[:] = sorted(s for s in subs if s not in SKIP and not s.startswith("."))
+            for f in sorted(Path(at) / n for n in names):
+                if f.suffix not in EXT or f.resolve() in own: continue
+                files += 1
+                for n, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
+                    if "drift-ok" in line: continue
+                    hits += [(f, n, m[0], find(m[0], old)) for m in COLOUR.finditer(line) if find(m[0], old)]
+    return hits, files
+
+
+def earlier(root, old):
+    """The tokens to compare against -> (text, where they came from), or (None, why not)."""
+    if old and Path(old).is_file(): return Path(old).read_text(), old
+    ref = old or "HEAD"
+    try:
+        r = subprocess.run(["git", "show", f"{ref}:./tokens.css"], cwd=root, capture_output=True, text=True)
+    except OSError:
+        return None, "git is not installed"
+    return (r.stdout, ref) if r.returncode == 0 else (None, f"git has no tokens.css at {ref}")
+
+
+def main(root=ROOT, dirs=(), old=None, everything=False):
+    tokens = root / "tokens.css"
+    before, source = earlier(root, old)
+    if before is None:
+        print(f"drift: nothing to compare with: {source}. Commit tokens.css once, or name the earlier tokens: python3 drift.py --old <git ref | file>")
+        return 2
+    now = tokens.read_text()
+    if unread(now) or unread(before):
+        print(f"drift: {max(unread(now), unread(before))} token values are written as color() and are not read. A change to one of them is not checked: search the code for its old colour yourself.")
+    if blocks(now)[1]:
+        print(f"drift: tokens.css holds rules inside @media or another at-rule ({blocks(now)[1]}). They are not read: a GTC block stands at the top level.")
+    listed, shared = stale(now, before)
+    if not listed and not shared:
+        print(f"drift: no colour token differs from {source}, so there is nothing to look for. For a change that is already committed: python3 drift.py --old <git ref>")
+        return 0
+    dirs = list(dirs) or [project(root)]
+    hits, files = scan(dirs, {**shared, **listed}, {tokens.resolve(), Path(__file__).resolve(), Path(old or tokens).resolve()})   # an --old file is not source
+    print(f"drift: compared with {source}; searched {files} source files under {', '.join(os.path.relpath(d) for d in dirs)} ({READS})")
+    if not files:
+        print("drift: nothing to search there, so nothing was checked. Name the folders that hold your code: python3 drift.py <folder> ...")
+        return 2
+    sure, maybe = [h for h in hits if h[3] in listed], [h for h in hits if h[3] not in listed]
+    hexa = lambda c: "#" + "".join(f"{x:02x}" for x in (c[:3] if c[3] == 255 else c))
+    def show(rows, held):
+        for f, n, text, c in rows:
+            names = sorted(held[c], key=lambda t: (t.startswith("--global"), not t.startswith("--theme"), t))
+            names = [t for t in names if not t.startswith("--global")] or names
+            same = "" if colour(text)[0] == c and text.startswith("#") else f" = {hexa(c)}"
+            print(f"  {os.path.relpath(f)}:{n}  {text}{same}  was {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
+    if sure:
+        print(f"drift: {len(sure)} hand-written colours in {len({h[0] for h in sure})} files repeat a token you changed or added. The change does not reach them.")
+        show(sure, listed)
+        print("Fix each by hand: write var() of the Theme or Component token named on its line in place of the colour.")
+        print("Delete the value instead only where a rule that reads the token already styles the element.")
+        print("Do not write the new colour or a --global step there: both are wrong in another theme or brand.")
+        print("A value the user wants kept as written: ask first, then put `drift-ok` in a comment on its line.")
+    if maybe:
+        print(f"drift: {len(maybe)} {'more ' if sure else ''}hand-written colours in {len({h[0] for h in maybe})} files may repeat a token you changed or added. A token that did not change holds each of these colours too, so read them:")
+        for c in sorted({h[3] for h in maybe}, key=lambda c: -sum(h[3] == c for h in maybe)):
+            rows = [h for h in maybe if h[3] == c]
+            names = sorted(t for t in shared[c] if not t.startswith("--global")) or sorted(shared[c])
+            print(f"  {hexa(c)}  {len(rows)} places in {len({h[0] for h in rows})} files  may be {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
+            # ponytail: 20 places per colour, so a repointed white stays short. One example place read as the whole answer; raise or drop the cap if 20 hides too much.
+            for f, n, text, _ in rows if everything else rows[:20]: print(f"    {os.path.relpath(f)}:{n}  {text}")
+            if not everything and len(rows) > 20: print(f"    and {len(rows) - 20} more: python3 drift.py --all")
+        print("Read every place. Where it stands for the token named, write var() of that token there. Leave a place that stands for something else.")
+    if not hits:
+        print("drift: no hand-written copy of a changed token's colour was found")
+    return 1 if sure else 3 if maybe else 0
+
+
+def selftest():
+    import contextlib, io, tempfile
+    rgba = lambda s: colour(s) and colour(s)[0]
+    assert [rgba(x) for x in ("#FFF", "#8E90F5", "rgb(142, 144, 245)", "rgb(142 144 245 / 50%)", "#8e90f5ff", "8px", "#12", "rgb(var(--x))", "hsl(none 0% 0%)")] == \
+           [(255, 255, 255, 255), (142, 144, 245, 255), (142, 144, 245, 255), (142, 144, 245, 128), (142, 144, 245, 255), None, None, None, None]
+    assert rgba("oklch(1 0 0)") == (255, 255, 255, 255) and rgba("oklch(62.8% 0.2577 29.23)") == (255, 0, 0, 255) and rgba("hsl(0 100% 50%)") == (255, 0, 0, 255)
+    one = {(142, 144, 245, 255): 1}
+    assert all(find(x, one) for x in ("hsl(239, 84%, 76%)", "hsla(239deg 84% 76% / 1)", "oklch(0.6953 0.1464 281.02)", "oklch(0.6953_0.1464_281.02)", "rgb(55.7% 56.5% 96.1%)", "#8e90f5"))
+    assert not any(find(x, one) for x in ("#8e90f6", "rgb(142, 144, 246)", "hsl(239 84% 70%)", "#8e90f580"))   # hex and whole-number rgb() match exactly
+    assert unread(":root { --a: color(display-p3 1 0 0 / 1); --b: #fff; /* --c: color(srgb 0 0 0) */ }") == 1
+    assert blocks("@import 'a'; :root { --a: #fff }\n@media (prefers-color-scheme: dark) { :root { --a: #000; } }\n.x { }") == ([(":root", " --a: #fff "), (".x", " ")], 1)
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        tok = (':root { --global-color-brand-3: #8e90f5; --global-color-base-0: #ffffff; --global-color-base-9: #262626; --global-size-unit-8: 8px; }\n'
+               '[data-brand="ocean"] { --global-color-brand-3: #0ea5e9; }\n'
+               ':root, [data-brand], [data-theme="light"] { --theme-text-link: var(--global-color-brand-3); --theme-surface-page: var(--global-color-base-0);\n'
+               '  --theme-surface-card: var(--global-color-base-0); --theme-text-default: var(--global-color-base-9); }\n'
+               '[data-theme="dark"], .dark, [data-theme="dark"] [data-brand], .dark [data-brand] { --theme-surface-page: var(--global-color-base-9); --theme-text-default: var(--global-color-base-0); }\n')
+        (d / "tokens.css").write_text(tok); (d / "old.css").write_text(tok)
+        (d / "src").mkdir(); (d / "node_modules").mkdir(); (d / ".cache").mkdir(); (d / "empty").mkdir()
+        (d / "package.json").write_text("{}")
+        (d / "src/a.html").write_text('<a style="color: #8E90F5">x</a>\n<i style="color: #ff0000; width: 8px; background: #fff">y</i>\n<b style="color: #8e90f5">z</b> <!-- drift-ok -->\n')
+        (d / "src/b.tsx").write_text("const s = { color: 'rgb(14, 165, 233)', border: 'hsl(239 84% 76%)', className: 'bg-[#262626]' }\n")
+        (d / "src/c.svg").write_text('<path fill="oklch(0.6953 0.1464 281.02)"/>\n')
+        (d / "node_modules/c.css").write_text("a { color: #8e90f5 }\n"); (d / ".cache/c.css").write_text("a { color: #8e90f5 }\n")
+        def run(**k):
+            with contextlib.redirect_stdout(io.StringIO()): return main(d, **{"old": str(d / "old.css"), **k})
+        assert project(d / "src") == d, "the project is the nearest folder above with package.json or .git"
+        assert run() == 0 and stale(tok, tok) == ({}, {}), "nothing changed, nothing to look for"
+        assert run(old="no-such-ref") == 2, "no earlier tokens: nothing is compared, and it says so"
+        new = tok.replace("#8e90f5", "#7c3aed")   # the default brand gets a new brand-3
+        listed, shared = stale(new, tok)
+        link = {"--global-color-brand-3", "--theme-text-link"}
+        assert listed == {(142, 144, 245, 255): link, (14, 165, 233, 255): link} and not shared, (listed, shared)
+        (d / "tokens.css").write_text(new)
+        hits = [(f.name, n, text) for f, n, text, _ in scan([d], listed, {(d / "tokens.css").resolve(), (d / "old.css").resolve()})[0]]
+        assert hits == [("a.html", 1, "#8E90F5"), ("b.tsx", 1, "rgb(14, 165, 233)"), ("b.tsx", 1, "hsl(239 84% 76%)"), ("c.svg", 1, "oklch(0.6953 0.1464 281.02)")], hits
+        assert run() == 1 and run(dirs=[d / "empty"]) == 2, "copies left: exit 1; nothing to search: exit 2"
+        forest = tok + '[data-brand="forest"] { --global-color-brand-3: #15803d; }\n'   # a new brand: a copy of the default it replaces does not follow it
+        assert set(stale(forest, tok)[0]) == {(142, 144, 245, 255), (14, 165, 233, 255)}
+        role = tok.replace("--theme-text-default: var(--global-color-base-9); }", "--theme-text-default: var(--global-color-base-9); --theme-card-description: var(--global-color-base-9); }")
+        assert stale(role, tok) == ({}, {(38, 38, 38, 255): {"--theme-card-description"}}), "a new token: copies of its colour may stand for it"
+        dark = tok.replace("--theme-surface-page: var(--global-color-base-9);", "--theme-surface-page: var(--global-color-brand-3);")   # one theme repointed
+        listed, shared = stale(dark, tok)
+        assert not listed and set(shared) == {(255, 255, 255, 255), (38, 38, 38, 255)}, "the card and the text still hold white and base-9: counted, not listed"
+        (d / "tokens.css").write_text(dark)
+        assert run() == 3 and run(everything=True) == 3, "only shared colours found: exit 3, to be read, and not a clean run"
+    print("selftest ok")
+
+
+if __name__ == "__main__":
+    argv, old = sys.argv[1:], None
+    if "--selftest" in argv: sys.exit(selftest())
+    if "--old" in argv:
+        i = argv.index("--old")
+        if i + 1 == len(argv): sys.exit(__doc__)
+        old = argv[i + 1]; del argv[i:i + 2]
+    if any(a.startswith("--") and a != "--all" for a in argv): sys.exit(__doc__)
+    sys.exit(main(dirs=[Path(a) for a in argv if a != "--all"], old=old, everything="--all" in argv))

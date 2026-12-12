@@ -93,8 +93,8 @@ A new brand: copy `global/color/brand.ocean.json` to `global/color/brand.<name>.
 
 1. Ask the user for the target folder; create it if missing. Ask which package via `AskUserQuestion`: `Full` (JSON token tree, built into `tokens.css`; what Figma sync, `:sync` and `:import` need) or `Lite` (one hand-edited `tokens.css`, no build). `Lite` → "GTC lite" below; the steps here are the full package.
 2. If it already contains `global/`, `theme/`, or `component/` — stop and report. Never overwrite an existing token set.
-3. Copy `<skill-dir>/template/` contents into it, plus `<skill-dir>/migrate.py`, `<skill-dir>/validate.py`, `<skill-dir>/css.py` and `<skill-dir>/reference.md` (rename to `REFERENCE.md`). The template's own `README.md` is the short how-to; it sends agents to `REFERENCE.md` before adding or renaming a token.
-4. Run `python3 migrate.py . && python3 validate.py && python3 css.py` in the new root (writes `tokens.css`); report the token count, the tree and the CSS path.
+3. Copy `<skill-dir>/template/` contents into it, plus `<skill-dir>/migrate.py`, `<skill-dir>/validate.py`, `<skill-dir>/css.py`, `<skill-dir>/drift.py` and `<skill-dir>/reference.md` (rename to `REFERENCE.md`). `drift.py` is the override check (see GTC lite below); it stands beside the `tokens.css` that `css.py` writes, so move it when `tokens.css` is written elsewhere. The template's own `README.md` is the short how-to; it sends agents to `REFERENCE.md` before adding or renaming a token.
+4. Run `python3 migrate.py . && python3 validate.py && python3 css.py` in the new root (writes `tokens.css`); report the token count, the tree and the CSS path. Commit `tokens.css`: after a later colour change and rebuild, `python3 drift.py` compares it with the committed one.
 
 ## GTC lite — one hand-edited tokens.css
 
@@ -109,7 +109,7 @@ Which package a root is comes from what is on disk, never from its size: a JSON 
   - Fix a listed place by writing `var()` of the Theme or Component token named on its line. Delete the value only where a rule that reads the token already styles the element. Never write the new colour or a Global step there.
   - A colour that an unchanged Theme or Component token also holds (white, most often) is grouped by colour with up to 20 places each; `--all` lists every place when a group is cut. Read each before changing it: tell the user which ones you took as copies and why. Leave a place that stands for something else. Exit 3 is not a clean run and not a failure: the check is done once you have reported those colours to the user.
   - A value the user wants kept as written gets `drift-ok` in a comment on its line. Ask first; never add it to make the run pass.
-  - Limits to state when you report a clean run: colour names, `color-mix()`, `lab()` and `lch()` are not read; a colour built at run time is not found; lengths are not checked.
+  - Limits to state when you report a clean run: colour names, `color-mix()`, `lab()` and `lch()` are not read; a token value written as `color()` (a wide-gamut colour in a full root) is not read, and the run says how many; a colour built at run time is not found; lengths are not checked.
 - `:css` → **refuse**: on a lite root `css.py` would overwrite the source file. Say the file is already the CSS.
 - `:sync`, `:import`, Figma variables → these need the JSON tree. Say so and offer the move to the full package; run it only on a yes.
 

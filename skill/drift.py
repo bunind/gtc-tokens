@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""GTC lite override check. Usage: python3 drift.py [folder ...] [--old <git ref | file>] [--all] [--selftest]
+"""GTC override check, for a lite root and a full one. Usage: python3 drift.py [folder ...] [--old <git ref | file>] [--all] [--selftest]
 
 A colour written by hand in the code that repeats a token's value does not follow the token. After you change
 a colour in tokens.css, this lists every such place, so you see where the change does not reach.
 
-- It compares tokens.css beside this file with the last committed one (git HEAD). --old names another commit
+- It compares tokens.css beside this file with the last committed one (git HEAD). In a full root tokens.css is
+  generated: commit it, rebuild after a change, then run this. --old names another commit
   (--old main, --old HEAD~1) or a file that holds the earlier tokens. No file of its own is kept.
 - A token that holds another colour now, in any brand or theme, has changed. Every colour it held before is
   looked for in the code, and so is every colour of a Theme or Component token the change adds: a place that
   writes it by hand may stand for the new token. They are looked for written as hex, rgb(), hsl() or oklch().
   Colour names, color-mix(), lab() and lch() are not read.
+- A token whose value is written as color(), which css.py writes for a wide-gamut colour, is not read either:
+  the run says how many, and a change to one of them is not checked.
 - A colour that an unchanged Theme or Component token also holds may belong to either: a hand-written white,
   for one. Those are grouped by colour, up to 20 places each. --all lists every place.
 - With no folder it searches the project: the nearest folder above this file with .git or package.json.
@@ -132,6 +135,11 @@ def find(text, old):
     return c if c in old else next((o for o in old if tol and max(abs(x - y) for x, y in zip(c, o)) <= tol), None)
 
 
+def unread(css):
+    """The number of token values written as color(): css.py writes those for a colour outside sRGB."""
+    return len(re.findall(r"--[\w-]+\s*:\s*color\(", re.sub(r"/\*.*?\*/", "", css, flags=re.S)))
+
+
 def project(root):
     return next((p for p in (root, *root.parents) if (p / ".git").exists() or (p / "package.json").exists()), root)
 
@@ -169,6 +177,8 @@ def main(root=ROOT, dirs=(), old=None, everything=False):
         print(f"drift: nothing to compare with: {source}. Commit tokens.css once, or name the earlier tokens: python3 drift.py --old <git ref | file>")
         return 2
     now = tokens.read_text()
+    if unread(now) or unread(before):
+        print(f"drift: {max(unread(now), unread(before))} token values are written as color() and are not read. A change to one of them is not checked: search the code for its old colour yourself.")
     if blocks(now)[1]:
         print(f"drift: tokens.css holds rules inside @media or another at-rule ({blocks(now)[1]}). They are not read: a GTC block stands at the top level.")
     listed, shared = stale(now, before)
@@ -220,6 +230,7 @@ def selftest():
     one = {(142, 144, 245, 255): 1}
     assert all(find(x, one) for x in ("hsl(239, 84%, 76%)", "hsla(239deg 84% 76% / 1)", "oklch(0.6953 0.1464 281.02)", "oklch(0.6953_0.1464_281.02)", "rgb(55.7% 56.5% 96.1%)", "#8e90f5"))
     assert not any(find(x, one) for x in ("#8e90f6", "rgb(142, 144, 246)", "hsl(239 84% 70%)", "#8e90f580"))   # hex and whole-number rgb() match exactly
+    assert unread(":root { --a: color(display-p3 1 0 0 / 1); --b: #fff; /* --c: color(srgb 0 0 0) */ }") == 1
     assert blocks("@import 'a'; :root { --a: #fff }\n@media (prefers-color-scheme: dark) { :root { --a: #000; } }\n.x { }") == ([(":root", " --a: #fff "), (".x", " ")], 1)
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
