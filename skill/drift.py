@@ -10,7 +10,7 @@ a colour in tokens.css, this lists every such place, so you see where the change
   looked for in the code, written as hex, rgb(), hsl() or oklch(). Colour names, color-mix(), lab() and lch()
   are not read.
 - A colour that an unchanged Theme or Component token also holds may belong to either: a hand-written white,
-  for one. Those get one line per colour with a count. --all lists every place.
+  for one. Those are grouped by colour, up to 20 places each. --all lists every place.
 - With no folder it searches the project: the nearest folder above this file with .git or package.json.
 - A line that holds `drift-ok` is skipped: the value is meant to stay as written.
 - Exit 0: nothing found. Exit 1: places listed. Exit 2: nothing could be compared or searched.
@@ -179,12 +179,12 @@ def main(root=ROOT, dirs=(), old=None, everything=False):
         return 2
     sure, maybe = [h for h in hits if h[3] in listed], [h for h in hits if h[3] not in listed]
     hexa = lambda c: "#" + "".join(f"{x:02x}" for x in (c[:3] if c[3] == 255 else c))
-    def show(rows, held, word="was"):
+    def show(rows, held):
         for f, n, text, c in rows:
             names = sorted(held[c], key=lambda t: (t.startswith("--global"), not t.startswith("--theme"), t))
             names = [t for t in names if not t.startswith("--global")] or names
             same = "" if colour(text)[0] == c and text.startswith("#") else f" = {hexa(c)}"
-            print(f"  {os.path.relpath(f)}:{n}  {text}{same}  {word} {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
+            print(f"  {os.path.relpath(f)}:{n}  {text}{same}  was {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
     if sure:
         print(f"drift: {len(sure)} hand-written colours in {len({h[0] for h in sure})} files repeat a token you changed. The change does not reach them.")
         show(sure, listed)
@@ -197,10 +197,11 @@ def main(root=ROOT, dirs=(), old=None, everything=False):
         for c in sorted({h[3] for h in maybe}, key=lambda c: -sum(h[3] == c for h in maybe)):
             rows = [h for h in maybe if h[3] == c]
             names = sorted(t for t in shared[c] if not t.startswith("--global")) or sorted(shared[c])
-            print(f"  {hexa(c)}  {len(rows)} places in {len({h[0] for h in rows})} files, first {os.path.relpath(rows[0][0])}:{rows[0][1]}  may be {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
-        print("Where a place stands for the token named, write var() of that token there. Leave a place that stands for something else.")
-        if everything: show(maybe, shared, "may be")
-        else: print("Every place by file and line: python3 drift.py --all")
+            print(f"  {hexa(c)}  {len(rows)} places in {len({h[0] for h in rows})} files  may be {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
+            # ponytail: 20 places per colour, so a repointed white stays short. One example place read as the whole answer; raise or drop the cap if 20 hides too much.
+            for f, n, text, _ in rows if everything else rows[:20]: print(f"    {os.path.relpath(f)}:{n}  {text}")
+            if not everything and len(rows) > 20: print(f"    and {len(rows) - 20} more: python3 drift.py --all")
+        print("Read every place. Where it stands for the token named, write var() of that token there. Leave a place that stands for something else.")
     if not hits:
         print("drift: no hand-written copy of a changed token's colour was found")
     return 1 if sure else 3 if maybe else 0
