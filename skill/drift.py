@@ -7,8 +7,9 @@ a colour in tokens.css, this lists every such place, so you see where the change
 - It compares tokens.css beside this file with the last committed one (git HEAD). --old names another commit
   (--old main, --old HEAD~1) or a file that holds the earlier tokens. No file of its own is kept.
 - A token that holds another colour now, in any brand or theme, has changed. Every colour it held before is
-  looked for in the code, written as hex, rgb(), hsl() or oklch(). Colour names, color-mix(), lab() and lch()
-  are not read.
+  looked for in the code, and so is every colour of a Theme or Component token the change adds: a place that
+  writes it by hand may stand for the new token. They are looked for written as hex, rgb(), hsl() or oklch().
+  Colour names, color-mix(), lab() and lch() are not read.
 - A colour that an unchanged Theme or Component token also holds may belong to either: a hand-written white,
   for one. Those are grouped by colour, up to 20 places each. --all lists every place.
 - With no folder it searches the project: the nearest folder above this file with .git or package.json.
@@ -117,6 +118,9 @@ def stale(now, before):
     listed, shared = {}, {}
     for (_, _, name), c in old.items():
         if name in changed: (shared if c in kept else listed).setdefault(c, set()).add(name)
+    added = {k[2] for k in new} - {k[2] for k in old}   # a new Theme or Component token: hand-written copies of its colours may stand for it
+    for (_, _, name), c in new.items():
+        if name in added and not name.startswith("--global-"): (shared if c in kept else listed).setdefault(c, set()).add(name)
     return listed, shared
 
 
@@ -186,14 +190,14 @@ def main(root=ROOT, dirs=(), old=None, everything=False):
             same = "" if colour(text)[0] == c and text.startswith("#") else f" = {hexa(c)}"
             print(f"  {os.path.relpath(f)}:{n}  {text}{same}  was {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
     if sure:
-        print(f"drift: {len(sure)} hand-written colours in {len({h[0] for h in sure})} files repeat a token you changed. The change does not reach them.")
+        print(f"drift: {len(sure)} hand-written colours in {len({h[0] for h in sure})} files repeat a token you changed or added. The change does not reach them.")
         show(sure, listed)
         print("Fix each by hand: write var() of the Theme or Component token named on its line in place of the colour.")
         print("Delete the value instead only where a rule that reads the token already styles the element.")
         print("Do not write the new colour or a --global step there: both are wrong in another theme or brand.")
         print("A value the user wants kept as written: ask first, then put `drift-ok` in a comment on its line.")
     if maybe:
-        print(f"drift: {len(maybe)} {'more ' if sure else ''}hand-written colours in {len({h[0] for h in maybe})} files may repeat a token you changed. A token that did not change holds each of these colours too, so read them:")
+        print(f"drift: {len(maybe)} {'more ' if sure else ''}hand-written colours in {len({h[0] for h in maybe})} files may repeat a token you changed or added. A token that did not change holds each of these colours too, so read them:")
         for c in sorted({h[3] for h in maybe}, key=lambda c: -sum(h[3] == c for h in maybe)):
             rows = [h for h in maybe if h[3] == c]
             names = sorted(t for t in shared[c] if not t.startswith("--global")) or sorted(shared[c])
@@ -246,6 +250,8 @@ def selftest():
         assert run() == 1 and run(dirs=[d / "empty"]) == 2, "copies left: exit 1; nothing to search: exit 2"
         forest = tok + '[data-brand="forest"] { --global-color-brand-3: #15803d; }\n'   # a new brand: a copy of the default it replaces does not follow it
         assert set(stale(forest, tok)[0]) == {(142, 144, 245, 255), (14, 165, 233, 255)}
+        role = tok.replace("--theme-text-default: var(--global-color-base-9); }", "--theme-text-default: var(--global-color-base-9); --theme-card-description: var(--global-color-base-9); }")
+        assert stale(role, tok) == ({}, {(38, 38, 38, 255): {"--theme-card-description"}}), "a new token: copies of its colour may stand for it"
         dark = tok.replace("--theme-surface-page: var(--global-color-base-9);", "--theme-surface-page: var(--global-color-brand-3);")   # one theme repointed
         listed, shared = stale(dark, tok)
         assert not listed and set(shared) == {(255, 255, 255, 255), (38, 38, 38, 255)}, "the card and the text still hold white and base-9: counted, not listed"
