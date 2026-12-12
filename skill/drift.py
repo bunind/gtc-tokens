@@ -9,11 +9,12 @@ a colour in tokens.css, this lists every such place, so you see where the change
 - A token that holds another colour now, in any brand or theme, has changed. Every colour it held before is
   looked for in the code, written as hex, rgb(), hsl() or oklch(). Colour names, color-mix(), lab() and lch()
   are not read.
-- A colour that an unchanged Theme or Component token also holds is counted, not listed: a hand-written white
-  may belong to any of them. --all lists those too.
+- A colour that an unchanged Theme or Component token also holds may belong to either: a hand-written white,
+  for one. Those get one line per colour with a count. --all lists every place.
 - With no folder it searches the project: the nearest folder above this file with .git or package.json.
 - A line that holds `drift-ok` is skipped: the value is meant to stay as written.
-- Exit 0: nothing listed. Exit 1: places listed. Exit 2: nothing could be compared or searched.
+- Exit 0: nothing found. Exit 1: places listed. Exit 2: nothing could be compared or searched.
+  Exit 3: only colours that an unchanged token holds too are left. Read them and report them; then the run is done.
 
 Nothing is edited. It knows tokens.css only, not the markup, the components or the framework."""
 import colorsys, itertools, math, os, re, subprocess, sys
@@ -178,12 +179,12 @@ def main(root=ROOT, dirs=(), old=None, everything=False):
         return 2
     sure, maybe = [h for h in hits if h[3] in listed], [h for h in hits if h[3] not in listed]
     hexa = lambda c: "#" + "".join(f"{x:02x}" for x in (c[:3] if c[3] == 255 else c))
-    def show(rows, held):
+    def show(rows, held, word="was"):
         for f, n, text, c in rows:
             names = sorted(held[c], key=lambda t: (t.startswith("--global"), not t.startswith("--theme"), t))
             names = [t for t in names if not t.startswith("--global")] or names
             same = "" if colour(text)[0] == c and text.startswith("#") else f" = {hexa(c)}"
-            print(f"  {os.path.relpath(f)}:{n}  {text}{same}  was {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
+            print(f"  {os.path.relpath(f)}:{n}  {text}{same}  {word} {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
     if sure:
         print(f"drift: {len(sure)} hand-written colours in {len({h[0] for h in sure})} files repeat a token you changed. The change does not reach them.")
         show(sure, listed)
@@ -191,14 +192,18 @@ def main(root=ROOT, dirs=(), old=None, everything=False):
         print("Delete the value instead only where a rule that reads the token already styles the element.")
         print("Do not write the new colour or a --global step there: both are wrong in another theme or brand.")
         print("A value the user wants kept as written: ask first, then put `drift-ok` in a comment on its line.")
-    else:
-        print("drift: no hand-written copy of a colour that only the changed tokens held")
-    if maybe and everything:
-        print(f"drift: {len(maybe)} more hold a colour that a changed token shares with tokens that did not change. Read each: it follows the change only if it stands for the token named.")
-        show(maybe, shared)
-    elif maybe:
-        print(f"drift: {len(maybe)} more hold a colour that a changed token shares with tokens that did not change. Not listed: python3 drift.py --all")
-    return 1 if sure else 0
+    if maybe:
+        print(f"drift: {len(maybe)} {'more ' if sure else ''}hand-written colours in {len({h[0] for h in maybe})} files may repeat a token you changed. A token that did not change holds each of these colours too, so read them:")
+        for c in sorted({h[3] for h in maybe}, key=lambda c: -sum(h[3] == c for h in maybe)):
+            rows = [h for h in maybe if h[3] == c]
+            names = sorted(t for t in shared[c] if not t.startswith("--global")) or sorted(shared[c])
+            print(f"  {hexa(c)}  {len(rows)} places in {len({h[0] for h in rows})} files, first {os.path.relpath(rows[0][0])}:{rows[0][1]}  may be {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
+        print("Where a place stands for the token named, write var() of that token there. Leave a place that stands for something else.")
+        if everything: show(maybe, shared, "may be")
+        else: print("Every place by file and line: python3 drift.py --all")
+    if not hits:
+        print("drift: no hand-written copy of a changed token's colour was found")
+    return 1 if sure else 3 if maybe else 0
 
 
 def selftest():
@@ -244,7 +249,7 @@ def selftest():
         listed, shared = stale(dark, tok)
         assert not listed and set(shared) == {(255, 255, 255, 255), (38, 38, 38, 255)}, "the card and the text still hold white and base-9: counted, not listed"
         (d / "tokens.css").write_text(dark)
-        assert run() == 0 and run(everything=True) == 0, "shared colours never fail the run"
+        assert run() == 3 and run(everything=True) == 3, "only shared colours found: exit 3, to be read, and not a clean run"
     print("selftest ok")
 
 

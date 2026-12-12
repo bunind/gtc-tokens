@@ -23,13 +23,13 @@ HEADER = MARKER + """: edit it by hand, nothing is generated.
    theme: looks. Each token points at a Global step with var(), once per theme block.
    component: structure. Each token points at a Global step, one block per component and size.
    Raw values live in Global only. Write colours as #rrggbb. Add a Global step before a token that needs one.
-   Add a brand: copy a [data-brand] block, rename it and set its steps. Theme and Component stay as they are.
-   Redesign one theme: repoint the tokens in that theme's block.
-   Retone neutrals: point the Theme tokens at other base steps, block by block. Every brand follows.
+   Add a brand: copy a [data-brand] block, rename it and set its steps. Theme and Component stay as they are. Then run `python3 drift.py`.
+   Redesign one theme: repoint the tokens in that theme's block. Then run `python3 drift.py`.
+   Retone neutrals: point the Theme tokens at other base steps, block by block. Every brand follows. Then run `python3 drift.py`.
    Use a mode: data-brand="ocean", data-theme="dark" or class="dark" on <html> or on any one element;
    data-component="button" data-size="small" on the component's own element.
    Check after an edit: /gtc-tokens audit
-   After you change a colour run `python3 drift.py`: it lists the places in your code that write a changed token's colour by hand. */"""
+   `python3 drift.py` lists the places in your code that write a changed token's colour by hand. The change does not reach them until you fix them. */"""
 DEFAULTS = ':root, [data-brand], [data-theme="light"]'
 VAR = re.compile(r"var\((--[\w-]+)\)")
 LENGTH = r"-?[\d.]+(?:px|rem)"
