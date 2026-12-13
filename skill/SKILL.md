@@ -1,6 +1,6 @@
 ---
 name: gtc-tokens
-description: Audit, create, sync, import, or bootstrap GTC (Global/Theme/Component) design tokens, as a JSON token tree or as GTC lite (one hand-edited tokens.css). Use when the user types /gtc-tokens (with :audit, :create, :new, :sync, or :import), asks to review design tokens, mentions the GTC model or token taxonomy, wants a new token set from the GTC starter template, or wants tokens extracted from an existing Tailwind/shadcn codebase.
+description: Audit, create, sync, import, or bootstrap GTC (Global/Theme/Component) design tokens, as a JSON token tree or as GTC lite (one hand-edited tokens.css). Use when the user types /gtc-tokens (with :audit, :create, :new, :sync, :import, or :css), asks to review design tokens, mentions the GTC model or token taxonomy, wants a new token set from the GTC starter template, or wants tokens extracted from an existing Tailwind/shadcn codebase.
 ---
 
 # GTC Tokens

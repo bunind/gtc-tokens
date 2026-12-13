@@ -63,7 +63,7 @@ def words():
 
 def path(name, known):
     """--theme-button-primary-surface -> theme.button.primary.surface.
-    ponytail: a CSS name cannot tell a dot from a hyphen, so a hyphen is a level break unless the level is in
+    Limit: a CSS name cannot tell a dot from a hyphen, so a hyphen is a level break unless the level is in
     `known`; the CSS written back is the same either way. Confirm the split with the user when moving to JSON."""
     for pre in validate.FACTUAL:   # global.size-unit.12, letter-spacing.-0-2: the key is whatever follows the scale
         if name.startswith(css.var(pre) + "-"):

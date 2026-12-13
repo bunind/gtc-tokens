@@ -65,7 +65,7 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 
 - **`skill/lite.py`**: GTC lite. It writes the lite `tokens.css` from the template, checks one with `validate.py`'s rules, and writes the JSON tree from one.
 
-- **`skill/drift.py`**: the override check `:new` copies beside `tokens.css`, in a lite root and a full one. It finds the colours in your code that repeat a changed token by hand, written as hex, `rgb()`, `hsl()` or `oklch()`.
+- **`skill/drift.py`**: the override check `:new` copies beside `tokens.css`, in a lite root and a full one. It finds the colours in your code that repeat a changed token by hand, written as hex, `rgb()`, `hsl()` or `oklch()`, and `--fix` writes `var()` of the token over them.
 
 - **`skill/import/`**: the `:import` extractor — `import.mjs` and `check.mjs`, which runs it against a shadcn button fixture and asserts the routing still holds. Run it after any change to `import.mjs`:
 

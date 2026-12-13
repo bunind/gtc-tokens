@@ -61,7 +61,7 @@ def colour(text):
             rgb, tol = oklch(num(parts[0], 1), num(parts[1], 0.4), float(parts[2].removesuffix("deg"))), 2
     except ValueError:
         return None
-    # ponytail: tolerance 2 of 255 for hsl() and oklch(), whose rounded numbers rarely land on the exact hex.
+    # Limit: tolerance 2 of 255 for hsl() and oklch(), whose rounded numbers rarely land on the exact hex.
     # Two tokens closer than that read as one colour; narrow it if a ramp ever holds such steps.
     return tuple(round(min(max(x, 0), 1) * 255) for x in rgb) + (alpha,), tol
 
@@ -182,7 +182,7 @@ def fix(hits, old, pick):
                 if name: done[name] = done.get(name, 0) + 1
                 return f"var({name})" if name else m[0]
             return COLOUR.sub(one, text)
-        # ponytail: the property is read from the same line as the colour. A value split over lines, or a colour that a script
+        # Limit: the property is read from the same line as the colour. A value split over lines, or a colour that a script
         # hands to something that cannot read var() (canvas), is not seen as such; the edits are printed, check them with git diff.
         f.write_text("".join(line(l) for l in f.read_text(errors="ignore").splitlines(keepends=True)))
     return done
@@ -273,7 +273,7 @@ def main(root=ROOT, dirs=(), old=None, everything=False, fixing=False):
             rows = [h for h in maybe if h[3] == c]
             names = sorted(t for t in shared[c] if not t.startswith("--global")) or sorted(shared[c])
             print(f"  {hexa(c)}  {len(rows)} places in {len({h[0] for h in rows})} files  may be {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
-            # ponytail: 20 places per colour, so a repointed white stays short. One example place read as the whole answer; raise or drop the cap if 20 hides too much.
+            # Limit: 20 places per colour, so a repointed white stays short. One example place read as the whole answer; raise or drop the cap if 20 hides too much.
             for f, n, text, _ in rows if everything else rows[:20]: print(f"    {os.path.relpath(f)}:{n}  {text}")
             if not everything and len(rows) > 20: print(f"    and {len(rows) - 20} more: python3 drift.py --all")
         print("Read every place. Where it stands for the token named, write var() of that token there. Leave a place that stands for something else.")
