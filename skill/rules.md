@@ -1,7 +1,7 @@
 # GTC rules: frozen contract
 
-Source: https://buninux.com/design-tokens (1 Dec 2026 version)
-Article text sha256 (first 16): `ec1570b614a74446`. Method: text nodes of the page outside `<script>` / `<style>` (Python `html.parser`), joined, whitespace collapsed to single spaces, UTF-8, sha256.
+Source: https://buninux.com/design-tokens (13 Dec 2026 version)
+Article text sha256 (first 16): `98581c0b28129cba`. Method: text nodes of the page outside `<script>` / `<style>` (Python `html.parser`), joined with nothing between them, whitespace collapsed to single spaces, ends stripped, UTF-8, sha256.
 
 Every rule below quotes the article word for word. A gap counts only if it breaks a numbered rule here. If the article changes, update only the rules whose quoted text changed, then re-hash.
 
@@ -39,6 +39,7 @@ Kind: **check** means `validate.py` must reject a token that breaks it. **prose*
 | GL7 | Brand is the only Global mode | "Brand is the only mode the Global group can have" | Global tokens | check |
 | GL8 | Components never read Global directly | "Global tokens are never applied to components directly. Instead, Theme and Component tokens reference them, and a component reads only those." | Global tokens | prose |
 | GL9 | Screens and one-off layouts get no tokens; sizes from Global, colors from Theme | "These objects and screens get no tokens of their own, so they take sizes straight from Global tokens and colors from Theme tokens." | Global tokens | prose |
+| GL10 | Code reads a Theme or Component token, never a hex copied from one; a value kept as written is marked deliberate | "A component or a screen reads a Theme or Component token, never a hex value copied from one." / "If a value must stay as written, e.g., a partner's logo color or a chart series, mark it as deliberate in the code." | Global tokens | prose: a token tree can't show what code writes; `drift.py` lists a hand-written copy of a changed token's colour and skips a line marked `drift-ok` |
 
 ## Theme
 
@@ -47,6 +48,7 @@ Kind: **check** means `validate.py` must reject a token that breaks it. **prose*
 | T1 | Theme aliases only Global, never Component | "Theme tokens can only point at Global tokens, never at Component tokens." | Theme tokens | check |
 | T2 | One name across all modes; each mode points at a different Global token | "A theme token keeps one name across every mode, and each mode points it at a different Global token." | Theme tokens | prose: one name per token holds by construction; two modes may share a Global token when the looks agree |
 | T3 | Theme groups tokens by element | "Theme groups tokens by element" | Theme tokens | prose |
+| T5 | A background reads a `surface` token, text color `text`, borders and outlines `border`, icon fill and stroke `icon` | "Four of these groups map to CSS properties: a background reads a surface token, text color reads a text token, borders and outlines read a border token, and icon fill and stroke read an icon token." | Theme tokens | prose: `drift.py --fix` picks the token for a place by this table |
 | T4 | Theme modes: color scheme (light, dark, high-contrast) or platform (ios, android) | "a dark, high-contrast or platform mode (ios, android) in Theme" | Token modes | check |
 
 ## Component

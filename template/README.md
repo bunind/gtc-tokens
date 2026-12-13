@@ -22,7 +22,7 @@ Write colours as `"#rrggbb"`. Then rebuild:
 python3 migrate.py . && python3 validate.py && python3 css.py
 ```
 
-Then run `python3 drift.py` in the folder that holds `tokens.css`. It lists the places in your code that write a changed token's colour by hand. The change does not reach them until you fix them.
+`css.py` then runs `drift.py --fix`, the override check in the folder that holds `tokens.css`. Where your code writes a changed token's colour by hand, it writes `var()` of the token there, so the change reaches the place in every brand and theme. It never edits a stylesheet: it lists the colours it leaves, and a value that is meant to stay as written stays. Leave the hand-written colours to it. Do not replace them yourself with a `--global` step, the new colour or a rule scoped to one brand or theme: each keeps one theme's value in every theme.
 
 ## Use a mode on a page
 

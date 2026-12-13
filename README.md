@@ -50,7 +50,7 @@ Token files follow the DTCG Format Module 2025.10. For a set in the older string
 
 For a small system, `:new` can write GTC lite instead: one `tokens.css` that you edit by hand, with no JSON tree and no build. It uses the same model, token names and selectors, and `:audit` checks it against the same rules.
 
-Both packages come with `drift.py`. After you change a colour, run `python3 drift.py`: it compares `tokens.css` with the last committed one and lists every place in your code that writes a changed token's colour by hand, so you see where the change does not reach.
+Both packages come with `drift.py`. After you change a colour, run `python3 drift.py`: it compares `tokens.css` with the last committed one and lists every place in your code that writes a changed token's colour by hand, so you see where the change does not reach. In the full package the rebuild runs it for you and writes `var()` of the token over those places in markup and component files, never in a stylesheet.
 
 - Pick lite when the tokens live in one codebase and CSS variables are all you need.
 - Pick the full package when a tool needs the tokens as JSON: Figma variables, `:sync` or `:import`.

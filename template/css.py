@@ -102,7 +102,7 @@ def header(data):
     read = "; ".join(f"{r}: {runs(r, st)}" for r, st in ramps.items()) or "none"
     return ["/* Generated from the GTC token tree by css.py — do not edit; change the tokens and rerun.",
             "   Rebuild: python3 migrate.py . && python3 validate.py && python3 css.py",
-            "   Then run `python3 drift.py` beside tokens.css. It lists the places in your code that write a changed token's colour by hand. The change does not reach them until you fix them.",
+            "   css.py then runs `drift.py --fix`, the override check beside tokens.css: where your code writes a changed token's colour by hand, it writes var() of the token there, so the change reaches the place. It lists what it leaves. Leave those colours to it: a --global step or the new colour written there by hand keeps one theme's value in every theme.",
             '   Colours: write "#rrggbb"; the rebuild fills in components.',
             f"   Brands (modes on global.*): {', '.join(brands) or 'none yet'}.",
             f"   Colour steps Theme reads: {read}.",
@@ -152,3 +152,7 @@ if __name__ == "__main__":
     out = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else root / "tokens.css"
     out.write_text(emit(root))
     print(f"wrote {out}")
+    check = out.resolve().parent / "drift.py"   # the override check, when it stands beside tokens.css: the rebuild carries a colour change into the code
+    if check.exists():
+        import subprocess
+        subprocess.run([sys.executable, str(check), "--fix"])   # its exit code is not the build's: deliberate values may stay listed
