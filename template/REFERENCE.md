@@ -1,6 +1,6 @@
 # GTC Tokens - starter template
 
-> **Source of truth:** [buninux.com/design-tokens](https://buninux.com/design-tokens) — the canonical GTC spec. Consult it if anything here is ambiguous.
+> **Source of truth:** [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md) — the numbered GTC rules, quoted from [the article](https://buninux.com/design-tokens).
 
 A design system's token starter built on the **GTC model** [Global / Theme / Component]. This file (`REFERENCE.md` in a project) is written for AI agents: read it before adding, renaming, or wiring a token. To change a value only, the project's short `README.md` is enough.
 
