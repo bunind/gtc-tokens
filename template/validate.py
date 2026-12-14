@@ -25,8 +25,34 @@ A mode word appearing in a token path is fine — it can be a Classifier/Identif
 a look or context slot.
 Reads <root>/*/**/*.json plus a single-file root (tokens.json / *.tokens.json).
 Run: python3 validate.py [token-root] (defaults to the script's folder)
-     python3 validate.py --selftest"""
+     python3 validate.py --selftest
+     python3 validate.py --article <file or URL>   (every rules.md quote still in the article?)"""
 import json, re, sys, pathlib
+
+def article_quotes(rules_text):
+    """(rule id, quote) for every "…" in the Quote column of rules.md; a quote cut with ' … ' gives one part each."""
+    out = []
+    for line in rules_text.splitlines():
+        m = re.match(r"\| (\w+\d) \|", line)
+        if m:
+            for q in re.findall(r'"([^"]+)"', line.split("|")[3]):
+                out += [(m.group(1), p.strip()) for p in q.split("…") if p.strip()]
+    return out
+
+def article_text(html):
+    """Text nodes outside <script>/<style>, joined with nothing, whitespace collapsed."""
+    from html.parser import HTMLParser
+    class P(HTMLParser):
+        skip, parts = 0, []
+        def handle_starttag(self, t, a): self.skip += t in ("script", "style")
+        def handle_endtag(self, t): self.skip -= t in ("script", "style")
+        def handle_data(self, d): self.skip or self.parts.append(d)
+    p = P(); p.parts = []; p.feed(html)
+    return re.sub(r"\s+", " ", "".join(p.parts))
+
+def article_missing(rules_text, html):
+    text = article_text(html)
+    return [f"{r}: quote not in the article: {q}" for r, q in article_quotes(rules_text) if q not in text]
 
 HERE = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else pathlib.Path(__file__).parent
 REF = re.compile(r"^\{([^}]+)\}$")
@@ -330,6 +356,11 @@ def selftest():
     if rules.exists():
         need = set(re.findall(r"^\| (\w+\d) \|.*\| check[^|]*\|\s*$", rules.read_text(), re.M))
         assert need <= tested, f"check rules with no fixture: {sorted(need - tested)}"
+        qs = article_quotes(rules.read_text())
+        assert len({r for r, _ in qs}) >= 30, "rules.md quotes not parsed"
+        page = "<p>" + "</p><p>".join(q for _, q in qs) + "</p><script>x</script>"
+        assert article_missing(rules.read_text(), page) == []
+        assert article_missing(rules.read_text(), page.replace(qs[0][1], ""))[0].startswith(qs[0][0] + ":")
     for want, data in bad.items():
         errs = check(data)[1]
         assert any(want in e for e in errs), (want, errs)
@@ -349,4 +380,14 @@ def selftest():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--selftest"]: selftest(); sys.exit()
+    if sys.argv[1:2] == ["--article"]:
+        src = sys.argv[2] if len(sys.argv) > 2 else "https://buninux.com/design-tokens"
+        if src.startswith("http"):
+            import urllib.request
+            html = urllib.request.urlopen(urllib.request.Request(src, headers={"User-Agent": "gtc-tokens"})).read().decode()
+        else:
+            html = pathlib.Path(src).read_text()
+        miss = article_missing(pathlib.Path(__file__).with_name("rules.md").read_text(), html)
+        print("\n".join(miss) or "article OK: every rules.md quote is in the article")
+        sys.exit(1 if miss else 0)
     main()

@@ -61,7 +61,7 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 
 - **`skill/`**: the `/gtc-tokens` Claude Code skill. It bundles its own copy of the template so `:new` works standalone, and that copy stays identical to `template/`.
 
-- **`skill/rules.md`**: the GTC rules quoted word for word from the [design tokens article](https://buninux.com/design-tokens), with which ones `validate.py` enforces. The skill follows the article only through these rules.
+- **`skill/rules.md`**: the GTC rules quoted word for word from the [design tokens article](https://buninux.com/design-tokens), with which ones `validate.py` enforces. The skill follows the article only through these rules. The site serves the same file for agents at [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md), and `python3 skill/validate.py --article` checks that every quote is still in the article.
 
 - **`skill/lite.py`**: GTC lite. It writes the lite `tokens.css` from the template, checks one with `validate.py`'s rules, and writes the JSON tree from one.
 
