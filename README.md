@@ -69,9 +69,9 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 - **`skill/`**: the `/gtc-tokens` Claude Code skill.
 
 - **`template/`**: the starter token set: `global/`, `theme/`, and `component/`.
+- **`template/REFERENCE.md`**: GTC rules for AI agents.
 
 - **`skill/rules.md`**: GTC rules for naming, taxonomy, and modes.
-- **`template/REFERENCE.md`**: GTC rules for AI agents.
 
 - **`skill/lite.py`**: converts between GTC lite and the JSON tree.
 
