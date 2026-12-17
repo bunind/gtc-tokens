@@ -69,12 +69,11 @@ To move to the full package, ask the skill or run `python3 skill/lite.py --json 
 - **`template/REFERENCE.md`**: GTC rules for AI agents.
 
 - **`skill/rules.md`**: GTC rules for naming, taxonomy, and modes.
+- **`skill/import/`**: the `:import` extractor, `import.mjs`.
 
 - **`skill/lite.py`**: converts between GTC lite and the JSON tree.
 
 - **`skill/drift.py`**: the override check.
-
-- **`skill/import/`**: the `:import` extractor, `import.mjs`.
 
 ## Skill commands
 
