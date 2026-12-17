@@ -92,11 +92,11 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 
 ## Glossary
 
-- **Token**: a named design value, like a colour or a size, that design and code both read (`theme.button.primary.surface`).
-- **Alias**: a token whose value points at another token (`{global.color.brand.3}`), so it changes when that one does.
-- **Mode**: one of several values a token can switch between, like light and dark, a brand, or small and large.
-- **Global / Theme / Component**: the three groups. Global holds the raw values, Theme decides how things look in each theme, Component decides how each component is built and sized.
-- **DTCG**: the Design Tokens Community Group, whose JSON format the token files follow so other tools can read them.
+- **Token**: a named design value, like a colour or size (`theme.button.primary.surface`).
+- **Alias**: a token that points at another token (`{global.color.brand.3}`).
+- **Mode**: one variant a token can switch to, like dark, a brand, or a size.
+- **Global / Theme / Component**: the three groups: raw values, look per theme, and component structure.
+- **DTCG**: the Design Tokens Community Group JSON format the token files follow.
 
 ## License
 
