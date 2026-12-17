@@ -40,7 +40,7 @@ Tailwind v4 is supported, but v3 is not, so upgrade the project to v4 before ini
 
 ## Using the tokens in code
 
-The skill writes every token as a CSS variable in `tokens.css` and updates it after each change (rebuild by hand: `python3 css.py`). Add the file to your site and use the variables:
+The skill writes every token as a CSS variable in `tokens.css` and updates it after each change.
 
 ```css
 .button {
