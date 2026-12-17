@@ -51,7 +51,7 @@ The skill writes every token as a CSS variable in `tokens.css` and updates it af
 
 ## GTC lite
 
-For smaller systems, `:new` can write GTC lite: one hand-edited `tokens.css`, no JSON or build. Same rules; `:audit` checks it.
+GTC lite is for smaller systems: `:new` writes one `tokens.css` you edit by hand, with no JSON or build included.
 
 - Pick lite when the tokens live in one codebase and CSS variables are all you need.
 - Pick the full package when a tool needs the tokens as JSON: Figma variables, `:sync` or `:import`.
