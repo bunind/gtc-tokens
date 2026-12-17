@@ -22,7 +22,7 @@ cp -r gtc-tokens/skill ~/.claude/skills/gtc-tokens
 
 Then in any [Claude Code](https://claude.com/claude-code) session, run `/gtc-tokens`.
 
-If you plan to edit the skill, symlink it instead of copying:
+If you plan to tailor the skill, symlink it instead of copying:
 
 ```bash
 ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
