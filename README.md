@@ -49,8 +49,6 @@ The skill writes every token as a CSS variable in `tokens.css` and updates it af
 }
 ```
 
-**Tip**: Switch modes with HTML attributes: `class="dark"` and `data-brand="ocean"` on `<html>`, `data-component="button" data-size="small"` on a component.
-
 ## GTC lite
 
 For smaller systems, `:new` can write GTC lite instead: one `tokens.css` that you edit by hand, with no JSON tree and no build. Same model, names and rules; `:audit` checks it.
