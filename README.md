@@ -6,10 +6,10 @@ The repo includes a Claude Code skill and a starter template for the [GTC tokens
 
 The model solves four problems:
 
-- **Naming**: how to name tokens so they stay clear as the system grows.
-- **Composition**: how to group tokens so they're easy to manage and extend.
-- **Scope**: how far a change travels, so a value updates globally, per theme, or per component, and never further than it needs to.
-- **Predictability**: strict token groups make every level a logical position, so the next token name can be written without looking it up.
+- **Naming**: how to name tokens so agents never fall back to raw values.
+- **Composition**: how to structure tokens so the system grows without losing order.
+- **Scope control**: how far a token should go, globally, per product, or per component.
+- **Predictability**: how agents use tokens to build components, fix issues, and extend the system without human intervention.
 
 ## Using as a Claude Code skill
 
@@ -30,7 +30,7 @@ ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
 
 ## Importing from code
 
-`:import` can extract GTC tokens from Tailwind v4 and shadcn-styled repos.
+`:import` extracts GTC tokens from Tailwind v4 and shadcn-styled repos.
 
 - The import's report lists unreachable classes and raw, off-scale and near-duplicate values.
 - Extracted tokens are named by design role, with parts sitting under the component level, e.g. `component.card.title`.
