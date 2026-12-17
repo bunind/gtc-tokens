@@ -69,6 +69,7 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 - **`skill/`**: the `/gtc-tokens` Claude Code skill.
 
 - **`template/`**: the starter token set: `global/`, `theme/`, and `component/`.
+- **`template/README.md`**: the short how-to: the three groups and how to change a value.
 - **`template/REFERENCE.md`**: GTC rules for AI agents.
 
 - **`skill/rules.md`**: GTC rules for naming, taxonomy, and modes.
@@ -78,8 +79,6 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 - **`skill/drift.py`**: the override check.
 
 - **`skill/import/`**: the `:import` extractor, `import.mjs`.
-
-- **`template/README.md`**: the short how-to: the three groups and how to change a value.
 
 ## Skill commands
 
