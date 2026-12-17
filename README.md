@@ -49,7 +49,7 @@ Your tokens become one file, `tokens.css`, where every token is a CSS variable. 
 }
 ```
 
-Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`, `data-component="button" data-size="small"` on the component's own element.
+**Tip**: Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`, `data-component="button" data-size="small"` on the component's own element.
 
 ## GTC lite
 
