@@ -66,17 +66,17 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 
 ## What's here
 
-- **`skill/`**: the `/gtc-tokens` Claude Code skill. It bundles its own copy of the template so `:new` works standalone.
+- **`skill/`**: the `/gtc-tokens` Claude Code skill.
 
-- **`skill/rules.md`**: the GTC rules quoted word for word from the [design tokens article](https://buninux.com/design-tokens), with which ones `validate.py` enforces. The site serves the same file for agents at [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md).
+- **`skill/rules.md`**: the GTC rules quoted word for word from the [design tokens article](https://buninux.com/design-tokens). The site serves the same file for agents at [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md).
 
-- **`skill/lite.py`**: GTC lite. It writes the lite `tokens.css` from the template, checks one with `validate.py`'s rules, and writes the JSON tree from one.
+- **`skill/lite.py`**: converts between GTC lite and the JSON tree.
 
-- **`skill/drift.py`**: the override check `:new` copies beside `tokens.css`.
+- **`skill/drift.py`**: the override check.
 
-- **`skill/import/`**: the `:import` extractor, `import.mjs`. After any change to it, run `tests/import/check.mjs` (setup in its header).
+- **`skill/import/`**: the `:import` extractor, `import.mjs`.
 
-- **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Rebuild with `python3 migrate.py . && python3 validate.py && python3 css.py`: `migrate.py` fills in colour `components` from `"#rrggbb"`, `validate.py` checks the set against the GTC model, `css.py` writes `tokens.css`.
+- **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Rebuild with `python3 migrate.py . && python3 validate.py && python3 css.py`.
 
 - **`template/README.md`**: the short how-to: the three groups and how to change a value. Enough for a retone or a new brand.
 - **`template/REFERENCE.md`**: the GTC rulebook. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or renaming a token.
