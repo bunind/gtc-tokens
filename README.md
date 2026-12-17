@@ -2,7 +2,7 @@
 
 GTC is a design token framework that lets teams and AI agents halve design system maintenance with a non-linear taxonomy and a strict naming convention.
 
-The repo includes a Claude Code skill and a starter template for the [GTC tokens](https://buninux.com/design-tokens).
+The repo includes a Claude Code skill and a starter template for the [GTC tokens model](https://buninux.com/design-tokens).
 
 The model solves four problems:
 
@@ -43,7 +43,10 @@ Tailwind v4 is supported, but v3 is not, so upgrade the project to v4 before ini
 `python3 css.py` writes `tokens.css` with one CSS variable per token and aliases as `var()`. Every `:new` project gets a copy, and the skill reruns it after each change. It needs Python 3 only. In GTC lite there is no `css.py`: `tokens.css` is the file you edit. Link the file once:
 
 ```css
-.button { background: var(--theme-button-primary-surface); height: var(--component-button-size); }
+.button {
+  background: var(--theme-button-primary-surface);
+  height: var(--component-button-size);
+}
 ```
 
 Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`, `data-component="button" data-size="small"` on the component's own element.
