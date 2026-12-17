@@ -96,7 +96,7 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 - **Alias**: a token that points at another token (`{global.color.brand.3}`).
 - **Mode**: one variant a token can switch to, like dark, a brand, or a size.
 - **Global / Theme / Component**: the three groups: raw values, look per theme, and component structure.
-- **DTCG**: the [Design Tokens Community Group JSON format](https://www.designtokens.org/tr/2025.10/format/) the token files follow.
+- **DTCG**: the [token file format](https://www.designtokens.org/tr/2025.10/format/) by the Design Tokens Community Group.
 
 ## License
 
