@@ -81,8 +81,6 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 - **`template/README.md`**: the short how-to: the three groups and how to change a value.
 - **`template/REFERENCE.md`**: the GTC rulebook for AI agents.
 
-- **`.github/workflows/check.yml`**: CI. Runs every check on each push.
-
 ## Skill commands
 
 - `:audit` — review the token set against the GTC model.
