@@ -68,7 +68,7 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 
 - **`skill/`**: the `/gtc-tokens` Claude Code skill.
 
-- **`skill/rules.md`**: the GTC rules quoted word for word from the [design tokens article](https://buninux.com/design-tokens). The site serves the same file for agents at [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md).
+- **`skill/rules.md`**: the GTC rules, quoted from the [design tokens article](https://buninux.com/design-tokens) and served for agents at [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md).
 
 - **`skill/lite.py`**: converts between GTC lite and the JSON tree.
 
