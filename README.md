@@ -79,7 +79,7 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 - **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Rebuild with `python3 migrate.py . && python3 validate.py && python3 css.py`.
 
 - **`template/README.md`**: the short how-to: the three groups and how to change a value.
-- **`template/REFERENCE.md`**: the GTC rulebook. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or renaming a token.
+- **`template/REFERENCE.md`**: the GTC rulebook for AI agents.
 
 - **`.github/workflows/check.yml`**: CI. Runs every check on each push.
 
