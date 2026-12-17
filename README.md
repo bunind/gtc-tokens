@@ -1,6 +1,8 @@
 # GTC Design Tokens
 
-GTC is a design token framework that lets teams and AI agents halve design system maintenance with a non-linear taxonomy and a strict naming convention. The repo includes a Claude Code skill and a starter template for the [GTC tokens model](https://buninux.com/design-tokens).
+GTC is a design token framework that lets teams and AI agents halve design system maintenance with a non-linear taxonomy and a strict naming convention.
+
+The repo includes a Claude Code skill and a starter template for the [GTC tokens model](https://buninux.com/design-tokens).
 
 The model solves four problems:
 
