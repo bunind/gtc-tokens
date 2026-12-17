@@ -64,9 +64,9 @@ To move to the full package, ask the skill or run `python3 skill/lite.py --json 
 
 - **`skill/`**: the `/gtc-tokens` Claude Code skill.
 - **`skill/rules.md`**: the source of truth for GTC rules.
-- **`skill/import/`**: the `:import` extractor, `import.mjs`.
 - **`skill/lite.py`**: converts between GTC lite and the JSON tree.
 - **`skill/drift.py`**: the override check.
+- **`skill/import/`**: the `:import` extractor, `import.mjs`.
 - **`template/`**: the starter token set: `global/`, `theme/`, and `component/`.
 - **`template/README.md`**: the short how-to: the three groups and how to change a value.
 - **`template/REFERENCE.md`**: agent guide and token reference.
