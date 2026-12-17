@@ -55,7 +55,7 @@ Token files follow the DTCG Format Module 2025.10. For a set in the older string
 
 ## GTC lite
 
-For a small system, `:new` can write GTC lite instead: one `tokens.css` that you edit by hand, with no JSON tree and no build. Same model, names and rules; `:audit` checks it.
+For smaller systems, `:new` can write GTC lite instead: one `tokens.css` that you edit by hand, with no JSON tree and no build. Same model, names and rules; `:audit` checks it.
 
 Both packages come with `drift.py`. After you change a colour, run `python3 drift.py`: it lists every place in your code that writes a changed token's colour by hand. In the full package the rebuild runs it and replaces those values with `var()` of the token, leaving stylesheets as they are.
 
