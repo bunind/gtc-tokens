@@ -36,7 +36,7 @@ ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
 - The import's report lists unreachable classes and raw, off-scale and near-duplicate values.
 - `:sync` shows the diff and writes the files.
 
-Tailwind v3 is not supported, so please upgrade the project to v4 before initiating GTC import.
+Tailwind v3 is not supported. Please upgrade the project to v4 before initiating GTC import.
 
 ## Using the tokens in code
 
