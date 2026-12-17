@@ -66,9 +66,9 @@ To move to the full package, ask the skill or run `python3 skill/lite.py --json 
 
 - **`template/`**: the starter token set: `global/`, `theme/`, and `component/`.
 - **`template/README.md`**: the short how-to: the three groups and how to change a value.
-- **`template/REFERENCE.md`**: GTC rules for AI agents.
+- **`template/REFERENCE.md`**: the guide for AI agents in a project: read it before adding, renaming, or wiring a token. It follows `skill/rules.md`.
 
-- **`skill/rules.md`**: GTC rules for naming, taxonomy, and modes.
+- **`skill/rules.md`**: the numbered GTC rules, each quoted from the article. The source of truth.
 - **`skill/import/`**: the `:import` extractor, `import.mjs`.
 
 - **`skill/lite.py`**: converts between GTC lite and the JSON tree.
@@ -77,16 +77,16 @@ To move to the full package, ask the skill or run `python3 skill/lite.py --json 
 
 ## Skill commands
 
-- `:audit` — review the token set against the GTC model.
-- `:create` — add tokens or a component.
-- `:sync` — sync tokens with another `.json` file.
-- `:import` — extract tokens from a shadcn/Tailwind v4 codebase.
-- `:new` — start a new GTC project from the template.
-- `:css` — write the tokens as one `tokens.css`.
+- `:audit`: review the token set against the GTC model.
+- `:create`: add tokens or a component.
+- `:sync`: compare two token sources, show the diff, and write the files.
+- `:import`: extract tokens from a shadcn/Tailwind v4 codebase.
+- `:new`: start a new GTC project from the template.
+- `:css`: write the tokens as one `tokens.css`.
 
 ## Glossary
 
-- **Token**: a named design value, like a colour or size (`theme.button.primary.surface`).
+- **Token**: a named design value, like a color or size (`theme.button.primary.surface`).
 - **Alias**: a token that points at another token (`{global.color.brand.3}`).
 - **Mode**: one variant a token can switch to, like dark, a brand, or a size.
 - **Global / Theme / Component**: the three groups: raw values, look per theme, and component structure.
