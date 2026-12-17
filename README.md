@@ -40,7 +40,7 @@ Tailwind v4 is supported, but v3 is not, so upgrade the project to v4 before ini
 
 ## Using the tokens in code
 
-`python3 css.py` writes `tokens.css` with one CSS variable per token and aliases as `var()`. Every `:new` project gets a copy, and the skill reruns it after each change. It needs Python 3 only. In GTC lite there is no `css.py`: `tokens.css` is the file you edit. Link the file once:
+`python3 css.py` writes `tokens.css` with one CSS variable per token and aliases as `var()`. Every `:new` project gets a copy, and the skill reruns it after each change. It needs Python 3 only. Link the file once:
 
 ```css
 .button {
@@ -55,9 +55,9 @@ Token files follow the DTCG Format Module 2025.10. For a set in the older string
 
 ## GTC lite
 
-For a small system, `:new` can write GTC lite instead: one `tokens.css` that you edit by hand, with no JSON tree and no build. It uses the same model, token names and selectors, and `:audit` checks it against the same rules.
+For a small system, `:new` can write GTC lite instead: one `tokens.css` that you edit by hand, with no JSON tree and no build. Same model, names and rules; `:audit` checks it.
 
-Both packages come with `drift.py`. After you change a colour, run `python3 drift.py`: it compares `tokens.css` with the last committed one and lists every place in your code that writes a changed token's colour by hand, so you see where the change does not reach. In the full package the rebuild runs it for you and writes `var()` of the token over those places in markup and component files, never in a stylesheet.
+Both packages come with `drift.py`. After you change a colour, run `python3 drift.py`: it lists every place in your code that writes a changed token's colour by hand. In the full package the rebuild runs it and replaces those values with `var()` of the token, leaving stylesheets as they are.
 
 - Pick lite when the tokens live in one codebase and CSS variables are all you need.
 - Pick the full package when a tool needs the tokens as JSON: Figma variables, `:sync` or `:import`.
