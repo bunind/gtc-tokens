@@ -9,7 +9,7 @@ The model solves four problems:
 - **Naming**: how to name tokens so agents never fall back to raw values.
 - **Composition**: how to structure tokens so the system grows without losing order.
 - **Scope control**: how far a token should go, globally, per product, or per component.
-- **Predictability**: how agents use design tokens to build components, fix issues, and extend the system without human intervention.
+- **Predictability**: how agents use design tokens to build components, fix issues, and extend the system.
 
 ## Using as a Claude Code skill
 
