@@ -57,7 +57,7 @@ In the lite setup, `:new` writes a single `tokens.css`, with no JSON or build in
 
 To move to the full package, ask the skill or run `python3 skill/lite.py --json <folder>`.
 
-## What's here
+## What's inside
 
 **Skill**
 
