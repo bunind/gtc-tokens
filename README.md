@@ -68,6 +68,8 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 
 - **`skill/`**: the `/gtc-tokens` Claude Code skill.
 
+- **`template/`**: the starter token set: `global/`, `theme/`, and `component/`.
+
 - **`skill/rules.md`**: the GTC rules, quoted from the [design tokens article](https://buninux.com/design-tokens) and served for agents at [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md).
 
 - **`skill/lite.py`**: converts between GTC lite and the JSON tree.
@@ -75,8 +77,6 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 - **`skill/drift.py`**: the override check.
 
 - **`skill/import/`**: the `:import` extractor, `import.mjs`.
-
-- **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Rebuild with `python3 migrate.py . && python3 validate.py && python3 css.py`.
 
 - **`template/README.md`**: the short how-to: the three groups and how to change a value.
 - **`template/REFERENCE.md`**: the GTC rulebook for AI agents.
