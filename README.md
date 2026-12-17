@@ -1,6 +1,8 @@
 # GTC Design Tokens
 
-Skill and template for the **[GTC tokens model](https://buninux.com/design-tokens)**. GTC is a design token framework that helps product teams and AI manage tokens in large-scale UI systems. The model solves four problems:
+Skill and template for the **[GTC tokens model](https://buninux.com/design-tokens)**. GTC is a design token framework that helps teams and AI agents halve design system maintenance cost by building a non-linear taxonomy and a strict naming convention into the tokens.
+
+The model solves four problems:
 
 - **Naming**: how to name tokens so they stay clear as the system grows.
 - **Composition**: how to group tokens so they're easy to manage and extend.
@@ -90,6 +92,14 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 - `:import` — extract tokens from a Tailwind v4 codebase.
 - `:new` — start a new GTC project from the template, as the full package or as GTC lite.
 - `:css` — write the tokens as one `tokens.css` (full package only).
+
+## Glossary
+
+- **Token**: a named design value, like a colour or a size, that design and code both read (`theme.button.primary.surface`).
+- **Alias**: a token whose value points at another token (`{global.color.brand.3}`), so it changes when that one does.
+- **Mode**: one of several values a token can switch between, like light and dark, a brand, or small and large.
+- **Global / Theme / Component**: the three groups. Global holds the raw values, Theme decides how things look in each theme, Component decides how each component is built and sized.
+- **DTCG**: the Design Tokens Community Group, whose JSON format the token files follow so other tools can read them.
 
 ## License
 
