@@ -1,1 +1,1 @@
-tests/import/fixture/** linguist-vendored
+tests/import/fixture/** linguist-vendored linguist-detectable=false
