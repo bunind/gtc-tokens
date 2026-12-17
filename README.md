@@ -20,7 +20,7 @@ git clone https://github.com/bunind/gtc-tokens.git
 cp -r gtc-tokens/skill ~/.claude/skills/gtc-tokens
 ```
 
-Then in any [Claude Code](https://claude.com/claude-code) session, run `/gtc-tokens`.
+Then run `/gtc-tokens` in any [Claude Code](https://claude.com/claude-code) session.
 
 If you plan to tailor the skill to your particular case or system, use a symlink instead of copying:
 
