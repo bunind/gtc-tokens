@@ -51,8 +51,6 @@ Tailwind v4 is supported, but v3 is not, so upgrade the project to v4 before ini
 
 Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`, `data-component="button" data-size="small"` on the component's own element.
 
-Token files follow the DTCG Format Module 2025.10. For a set in the older string notation, run `python3 skill/migrate.py <token-root>`. Figma variables come in through [tokens-sync](https://github.com/bunind/tokens-sync), and `:sync` reads its export.
-
 ## GTC lite
 
 For smaller systems, `:new` can write GTC lite instead: one `tokens.css` that you edit by hand, with no JSON tree and no build. Same model, names and rules; `:audit` checks it.
