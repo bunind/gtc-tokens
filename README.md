@@ -51,7 +51,7 @@ The skill writes every token as a CSS variable in `tokens.css` and updates it af
 
 ## GTC lite
 
-GTC lite is designed for smaller systems.
+GTC lite is designed for smaller systems that live in one codebase and need only CSS variables.
 
 In the lite setup, `:new` writes a single `tokens.css`, with no JSON or build included.
 
