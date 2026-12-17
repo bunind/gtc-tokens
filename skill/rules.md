@@ -68,7 +68,7 @@ Outcome: what following the rule gets you. Use it to judge a prose rule in a cas
 
 | # | Rule | Quote | Outcome | Section | Kind |
 |---|---|---|---|---|---|
-| M1 | Modes switch per page or per component, and combine | "A mode can be switched for the whole page or for a single component. Modes also combine: a button can be small and belong to a sub-brand at the same time." | One button can be small and sub-branded at once, with no extra tokens | [Token modes] | prose |
+| M1 | Modes switch per page or per component, and combine | "A mode can be switched for the whole page or for a single component. Modes also combine: a button can be small and belong to a sub-brand at the same time." | One button can be small and sub-branded at once, with no extra tokens | [Token modes] | check: a combined mode (`ocean-dark`). prose: switching per page or per component |
 
 ## Format
 
@@ -85,12 +85,13 @@ How `validate.py` reads a rule where the article gives examples, not a closed li
 |---|---|
 | L2 | States are `default`, `hover`, `active`, `disabled` (the article's list) plus `focus` and `pressed` |
 | L5 | Layout modes are the article's `phone`, `tablet`, `expanded`, `marketing`, `dashboard` plus `mobile` and `desktop`; an Element is context-named when its last word is a type word (`text`, `color`, `spacing` …) |
-| GL6 | Value-named scales: size-unit, radius, border, font-size, line-height, letter-spacing, font-weight, opacity, duration (opacity, line-height and letter-spacing are sizes or amounts named by value); `radius.full` is a role, not a value name; a hue word or a hex as the last colour level is a value name |
+| GL6 | Value-named scales: size-unit, radius, border, font-size, line-height, letter-spacing, font-weight, opacity, duration (opacity, line-height and letter-spacing are sizes or amounts named by value); `radius.full` is a role, not a value name; a hue word or a hex as the last colour level is a value name; effects keys (`shadow.1`, `blur.1`) are elevation steps, not values |
+| GL5 | One key holds one value: two files that set one key to different values are rejected, because one value would be lost |
 | GL7 | A Global mode that is not a theme, size or layout mode is a brand |
 | M1 | Modes combine as separate switches, so one mode named for two (`ocean-dark`) is rejected |
 | F1 | `$value` mirrors the default mode (`light` / `medium`), so a tool that ignores modes reads the default; alias integrity (no dangling reference, no cycle); an sRGB `hex` must equal its `components`, and `components` wins (DTCG: `hex` is a fallback) |
 
-A check in `validate.py` that reads no rule here is deleted, not kept.
+A check in `validate.py` that reads no rule here is deleted, not kept. An empty root is an input error, not a rule check.
 
 [Component tokens]: https://buninux.com/design-tokens#component-tokens
 [FAQ]: https://buninux.com/design-tokens#faq

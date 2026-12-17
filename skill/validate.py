@@ -340,6 +340,7 @@ def selftest():
                                         "theme": {"a": al("color", "{global.color.base.1}", {"ocean": "{global.color.base.1}"})}},
         "not a DTCG type": {"global": {**g, "size-unit": {"8": al("spacing", {"value": 8, "unit": "px"})}}},
         "outside a component folder": {"global": g, "component": {"radius": al("dimension", "{global.radius.8}")}},
+        "combined mode": {"global": g, "theme": {"a": al("color", "{global.color.base.1}", {"light": "{global.color.base.1}", "ocean-dark": "{global.color.base.1}"})}},
         "State always comes last): theme.button.default.primary": {"global": g, "theme": {"button": {"default": {"primary": al("color", "{global.color.base.1}")}}}},
     }
     covers = {"unknown group": "G1 G2", "state is not the last level": "L2", "State always comes last": "L2",
@@ -349,7 +350,7 @@ def selftest():
               "theme/size mode on a global token": "GL7", "theme aliases component": "T1", "theme aliases theme": "T1",
               "size mode on a theme token": "T4", "brand mode on a theme token": "T4", "resolves to a colour": "C1",
               "component aliases component": "C2", "outside a component folder": "C4", "theme mode on a component token": "C5",
-              "DTCG 2025.10": "F1", "draft-format modes": "F1",
+              "DTCG 2025.10": "F1", "draft-format modes": "F1", "combined mode": "M1",
               "hex and components disagree": "F1"}
     tested = {r for w, rs in covers.items() if any(w in b for b in bad) for r in rs.split()} | {"C3"}  # C3: the `ok` tree
     rules = pathlib.Path(__file__).with_name("rules.md")

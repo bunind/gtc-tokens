@@ -31,7 +31,7 @@ function importRepo(cssFiles, links = { node_modules: 'node_modules' }) {
     fs.symlinkSync(path.join(DEPS, from), path.join(tmp, at), 'junction')
   }
   const out = path.join(tmp, 'gtc-import')
-  const counts = JSON.parse(execFileSync(process.execPath, [path.join(HERE, 'import.mjs'), '--repo', tmp, '--out', out, '--json'], { stdio: ['ignore', 'pipe', 'inherit'] }))
+  const counts = JSON.parse(execFileSync(process.execPath, [path.join(HERE, '../../skill/import/import.mjs'), '--repo', tmp, '--out', out, '--json'], { stdio: ['ignore', 'pipe', 'inherit'] }))
   return { out, counts }
 }
 

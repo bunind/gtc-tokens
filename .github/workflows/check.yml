@@ -41,4 +41,4 @@ jobs:
           # typescript pinned to 6: the class scan uses the classic compiler API, which the
           # TypeScript 7 native port dropped (see the --deps note in import.mjs).
           npm i --no-save --silent typescript@6 postcss tailwindcss@4 @tailwindcss/node
-          node "$GITHUB_WORKSPACE/skill/import/check.mjs" /tmp/deps
+          node "$GITHUB_WORKSPACE/tests/import/check.mjs" /tmp/deps

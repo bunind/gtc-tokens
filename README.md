@@ -67,12 +67,12 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 
 - **`skill/drift.py`**: the override check `:new` copies beside `tokens.css`, in a lite root and a full one. It finds the colours in your code that repeat a changed token by hand, written as hex, `rgb()`, `hsl()` or `oklch()`, and `--fix` writes `var()` of the token over them.
 
-- **`skill/import/`**: the `:import` extractor — `import.mjs` and `check.mjs`, which runs it against a shadcn button fixture and asserts the routing still holds. Run it after any change to `import.mjs`:
+- **`skill/import/`**: the `:import` extractor, `import.mjs`. `tests/import/check.mjs` runs it against a shadcn button fixture and asserts the routing still holds. Run it after any change to `import.mjs`:
 
   ```
   mkdir -p /tmp/gtc-deps && cd /tmp/gtc-deps && echo '{"name":"d","private":true}' > package.json
   npm i typescript@6 postcss tailwindcss@4 @tailwindcss/node
-  node <repo>/skill/import/check.mjs /tmp/gtc-deps
+  node <repo>/tests/import/check.mjs /tmp/gtc-deps
   ```
 
 - **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Rebuild with `python3 migrate.py . && python3 validate.py && python3 css.py`: `migrate.py` fills in colour `components` from `"#rrggbb"`, `validate.py` checks the set against the GTC model, `css.py` writes `tokens.css`. `drift.py` is the override check, run after a colour change.
