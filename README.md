@@ -36,7 +36,7 @@ ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
 - Extracted tokens are named by design role, with parts sitting under the component level, e.g. `component.card.title`.
 - `:sync` shows the diff and writes the files.
 
-Tailwind v3 is not supported. Please upgrade the project to v4 before initiating GTC import.
+Tailwind v3 is not supported. Please upgrade the project to v4 before initiating `:import`.
 
 ## Using the tokens in code
 
