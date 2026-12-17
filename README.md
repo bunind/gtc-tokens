@@ -88,7 +88,7 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 - `:sync` — sync tokens with another `.json` file.
 - `:import` — extract tokens from a shadcn/Tailwind v4 codebase.
 - `:new` — start a new GTC project from the template.
-- `:css` — write the tokens as one `tokens.css` (full package only).
+- `:css` — write the tokens as one `tokens.css`.
 
 ## Glossary
 
