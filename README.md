@@ -62,7 +62,7 @@ Both packages come with `drift.py`. After you change a colour, run `python3 drif
 - Pick lite when the tokens live in one codebase and CSS variables are all you need.
 - Pick the full package when a tool needs the tokens as JSON: Figma variables, `:sync` or `:import`.
 
-To move from lite to the full package, ask the skill for it, or run `python3 skill/lite.py --json <folder>`. It writes the JSON tree from the file, and `tokens.css` is generated from then on.
+To move to the full package, ask the skill or run `python3 skill/lite.py --json <folder>`. After that, `tokens.css` is generated, not hand-edited.
 
 ## What's here
 
