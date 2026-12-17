@@ -89,7 +89,7 @@ try {
   assert.deepStrictEqual(direct, [], `component bound straight to Global: ${JSON.stringify(direct[0])}`)
 
   // 6 — validate.py exits 0 on the emitted tree
-  execFileSync('python3', [path.join(HERE, '..', 'validate.py'), out], { stdio: ['ignore', 'pipe', 'inherit'] })
+  execFileSync('python3', [path.join(HERE, '../../skill', 'validate.py'), out], { stdio: ['ignore', 'pipe', 'inherit'] })
 
   // 7 — CSS entry at a path the importer does not know (found by scanning for @import "tailwindcss"),
   // with the shadcn vars in an @imported file: shadcn is still detected
