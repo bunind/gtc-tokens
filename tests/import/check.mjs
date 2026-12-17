@@ -3,6 +3,10 @@
 // @theme and .dark. Fails exactly when the router breaks.
 // Usage: node check.mjs <deps-repo>   (any Tailwind v4 repo whose node_modules
 // supply typescript/postcss/@tailwindcss/node; or set $GTC_DEPS)
+// Setup, once:
+//   mkdir -p /tmp/gtc-deps && cd /tmp/gtc-deps && echo '{"name":"d","private":true}' > package.json
+//   npm i typescript@6 postcss tailwindcss@4 @tailwindcss/node
+//   node <repo>/tests/import/check.mjs /tmp/gtc-deps
 import assert from 'node:assert'
 import fs from 'node:fs'
 import os from 'node:os'

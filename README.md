@@ -66,28 +66,22 @@ To move from lite to the full package, ask the skill for it, or run `python3 ski
 
 ## What's here
 
-- **`skill/`**: the `/gtc-tokens` Claude Code skill. It bundles its own copy of the template so `:new` works standalone, and that copy stays identical to `template/`.
+- **`skill/`**: the `/gtc-tokens` Claude Code skill. It bundles its own copy of the template so `:new` works standalone.
 
-- **`skill/rules.md`**: the GTC rules quoted word for word from the [design tokens article](https://buninux.com/design-tokens), with which ones `validate.py` enforces. The skill follows the article only through these rules. The site serves the same file for agents at [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md), and `python3 skill/validate.py --article` checks that every quote is still in the article.
+- **`skill/rules.md`**: the GTC rules quoted word for word from the [design tokens article](https://buninux.com/design-tokens), with which ones `validate.py` enforces. The site serves the same file for agents at [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md).
 
 - **`skill/lite.py`**: GTC lite. It writes the lite `tokens.css` from the template, checks one with `validate.py`'s rules, and writes the JSON tree from one.
 
-- **`skill/drift.py`**: the override check `:new` copies beside `tokens.css`, in a lite root and a full one. It finds the colours in your code that repeat a changed token by hand, written as hex, `rgb()`, `hsl()` or `oklch()`, and `--fix` writes `var()` of the token over them.
+- **`skill/drift.py`**: the override check `:new` copies beside `tokens.css`.
 
-- **`skill/import/`**: the `:import` extractor, `import.mjs`. `tests/import/check.mjs` runs it against a shadcn button fixture and asserts the routing still holds. Run it after any change to `import.mjs`:
+- **`skill/import/`**: the `:import` extractor, `import.mjs`. After any change to it, run `tests/import/check.mjs` (setup in its header).
 
-  ```
-  mkdir -p /tmp/gtc-deps && cd /tmp/gtc-deps && echo '{"name":"d","private":true}' > package.json
-  npm i typescript@6 postcss tailwindcss@4 @tailwindcss/node
-  node <repo>/tests/import/check.mjs /tmp/gtc-deps
-  ```
-
-- **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Rebuild with `python3 migrate.py . && python3 validate.py && python3 css.py`: `migrate.py` fills in colour `components` from `"#rrggbb"`, `validate.py` checks the set against the GTC model, `css.py` writes `tokens.css`. `drift.py` is the override check, run after a colour change.
+- **`template/`**: the starter token set: `global/`, `theme/`, and `component/`, one JSON file per scale or component. Rebuild with `python3 migrate.py . && python3 validate.py && python3 css.py`: `migrate.py` fills in colour `components` from `"#rrggbb"`, `validate.py` checks the set against the GTC model, `css.py` writes `tokens.css`.
 
 - **`template/README.md`**: the short how-to: the three groups and how to change a value. Enough for a retone or a new brand.
 - **`template/REFERENCE.md`**: the GTC rulebook. It covers the model, taxonomy, modes, and scale keys. AI reads it before adding or renaming a token.
 
-- **`.github/workflows/check.yml`**: CI. On every push it checks that the skill's template copy matches `template/`, both token sets pass `validate.py`, `css.py` writes every mode block, the lite file reads back as the tree it came from, the override check finds what it should, and the importer checks.
+- **`.github/workflows/check.yml`**: CI. Runs every check on each push.
 
 ## Skill commands
 
