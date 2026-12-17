@@ -32,8 +32,8 @@ ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
 
 `:import` can extract GTC tokens from Tailwind v4 and shadcn-styled repos.
 
-- Extracted tokens are named by design role, with parts sitting under the component level, e.g. `component.card.title`.
 - The import's report lists unreachable classes and raw, off-scale and near-duplicate values.
+- Extracted tokens are named by design role, with parts sitting under the component level, e.g. `component.card.title`.
 - `:sync` shows the diff and writes the files.
 
 Tailwind v3 is not supported. Please upgrade the project to v4 before initiating GTC import.
