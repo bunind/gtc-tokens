@@ -53,7 +53,7 @@ GTC lite is designed for smaller systems that live in one codebase and need only
 
 In the lite setup, `:new` writes a single `tokens.css`, with no JSON or build included.
 
-- Pick the full package when a tool needs the tokens as JSON: Figma variables, `:sync` or `:import`.
+> Pick the full package when a tool needs the tokens as JSON: Figma variables, `:sync` or `:import`.
 
 To move to the full package, ask the skill or run `python3 skill/lite.py --json <folder>`.
 
