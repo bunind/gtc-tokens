@@ -49,7 +49,7 @@ The skill writes every token as a CSS variable in `tokens.css` and updates it af
 }
 ```
 
-**Tip**: Switch modes with attributes: `class="dark"` or `data-theme="dark"` and `data-brand="ocean"` on `<html>`, `data-component="button" data-size="small"` on the component's own element.
+**Tip**: You can switch modes with HTML attributes: put `class="dark"` (or `data-theme="dark"`) and `data-brand="ocean"` on `<html>`, and `data-component="button" data-size="small"` on the component itself.
 
 ## GTC lite
 
