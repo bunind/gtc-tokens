@@ -1,8 +1,6 @@
 # GTC Design Tokens
 
-GTC is a design token framework that lets teams and AI agents halve design system maintenance with a non-linear taxonomy and a strict naming convention.
-
-The repo includes a Claude Code skill and a starter template for the [GTC tokens model](https://buninux.com/design-tokens).
+GTC is a design token framework that lets teams and AI agents halve design system maintenance with a non-linear taxonomy and a strict naming convention. The repo includes a Claude Code skill and a starter template for the [GTC tokens model](https://buninux.com/design-tokens).
 
 The model solves four problems:
 
@@ -22,7 +20,7 @@ cp -r gtc-tokens/skill ~/.claude/skills/gtc-tokens
 
 Then run `/gtc-tokens` in any [Claude Code](https://claude.com/claude-code) session.
 
-> If you plan to tailor the skill to your particular case or system, use a symlink instead of copying:
+If you plan to tailor the skill to your particular case or system, use a symlink instead of copying:
 
 ```bash
 ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
@@ -55,7 +53,6 @@ GTC lite is designed for smaller systems that live in one codebase and need only
 
 In the lite setup, `:new` writes a single `tokens.css`, with no JSON or build included.
 
-- Pick lite when the tokens live in one codebase and CSS variables are all you need.
 - Pick the full package when a tool needs the tokens as JSON: Figma variables, `:sync` or `:import`.
 
 To move to the full package, ask the skill or run `python3 skill/lite.py --json <folder>`.
