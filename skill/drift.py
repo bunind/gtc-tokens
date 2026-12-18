@@ -26,6 +26,13 @@ a colour in tokens.css, this lists every such place, so you see where the change
   another. Tokens that hold the same colours in every brand and theme count as one. It edits markup
   and component files, never a stylesheet or an .svg: a colour there may be a rule of its own, so it stays listed.
 
+- Lengths too: a radius, font size, line height, padding or gap token whose px or rem value changed in any size mode
+  has its old value listed under the properties its name is for (a `radius` token under border-radius and
+  rounded-[...], a `font-size` one under font-size and text-[...], a padding-x one under padding-inline and px-[...],
+  and so on). Lengths are listed only: --fix never writes one, and they do not change the exit code. 8px is common,
+  so whether a place stands for the token is yours to judge. A size, width or height token is not looked for: an
+  element's height is usually the token plus padding, so a hand-written height rarely repeats the token's own value.
+
 Nothing is edited without --fix. It knows tokens.css only, not the markup, the components or the framework."""
 import colorsys, itertools, math, os, re, subprocess, sys
 from pathlib import Path
@@ -170,6 +177,17 @@ def chooser(now, before, moved):
     return pick
 
 
+def rewrite(f, line):
+    """Applies `line` to every line of `f` and writes it back only when the text changed. A file that is not UTF-8 is left
+    as it is (its places stay listed): decoding it loosely and writing it back would drop the characters it could not read."""
+    try:
+        text = f.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return
+    new = "".join(line(l) for l in text.splitlines(keepends=True))
+    if new != text: f.write_bytes(new.encode("utf-8"))
+
+
 def fix(hits, old, pick):
     """Writes var() of the token over each hit that `pick` settles, outside stylesheets -> {token: places written}."""
     done = {}
@@ -184,13 +202,120 @@ def fix(hits, old, pick):
             return COLOUR.sub(one, text)
         # Limit: the property is read from the same line as the colour. A value split over lines, or a colour that a script
         # hands to something that cannot read var() (canvas), is not seen as such; the edits are printed, check them with git diff.
-        f.write_text("".join(line(l) for l in f.read_text(errors="ignore").splitlines(keepends=True)))
+        rewrite(f, line)
     return done
 
 
 def unread(css):
     """The number of token values written as color(): css.py writes those for a colour outside sRGB."""
     return len(re.findall(r"--[\w-]+\s*:\s*color\(", re.sub(r"/\*.*?\*/", "", css, flags=re.S)))
+
+
+# ---- lengths ----
+LENGTH = re.compile(r"(?<![\w.#-])(\d*\.?\d+)(px|rem)\b", re.I)
+# The properties a length token is for, by a word of its name. Class prefixes are Tailwind's arbitrary values (rounded-[8px]).
+FAMILY = {"radius": ("borderradius", "bordertopleftradius", "bordertoprightradius", "borderbottomleftradius", "borderbottomrightradius", "rounded"),
+          "fontsize": ("fontsize", "text"), "lineheight": ("lineheight", "leading"),
+          "padding": ("padding", "paddinginline", "paddingblock", "paddingtop", "paddingright", "paddingbottom", "paddingleft", "p", "px", "py", "pt", "pr", "pb", "pl"),
+          "gap": ("gap", "rowgap", "columngap", "gapx", "gapy")}
+
+
+def family(name):
+    """A token name -> the key of FAMILY it is for, or None (sizes, widths, heights and the rest are not looked for)."""
+    words, flat = name.lstrip("-").split("-"), name.replace("-", "")
+    return next((k for k in FAMILY if (k in words if k in ("radius", "padding", "gap") else k in flat)), None)
+
+
+def px(text):
+    """'8px', '0.5rem' -> 8.0; anything else -> None."""
+    m = re.fullmatch(r"(\d*\.?\d+)(px|rem)", text.strip().lower())
+    return m and float(m[1]) * (16 if m[2] == "rem" else 1)
+
+
+def lengths(css):
+    """(scope, token) -> px, for :root ('') and every other top-level block (a size mode, a brand), var() followed."""
+    blocks_, base = blocks(css)[0], {}
+    for sel, body in blocks_:
+        if ":root" in sel: base.update(re.findall(r"(--[\w-]+)\s*:\s*([^;{}]+?)\s*(?:;|$)", body))
+    out = {}
+    for sel, body in [(":root", "")] + [b for b in blocks_ if ":root" not in b[0]]:
+        own = dict(re.findall(r"(--[\w-]+)\s*:\s*([^;{}]+?)\s*(?:;|$)", body)); env = {**base, **own}
+        for name in (env if sel == ":root" else own):
+            v = env[name]
+            for _ in range(20):
+                m = re.fullmatch(r"var\((--[\w-]+)\)", v)
+                if not m: break
+                v = env.get(m[1], "")
+            if family(name) and px(v) is not None: out["" if sel == ":root" else sel, name] = px(v)
+    return out
+
+
+def moved_lengths(now, before):
+    """-> old px value -> the changed tokens that held it, in any scope."""
+    new, old = lengths(now), lengths(before)
+    looked = {}
+    for (scope, name), v in new.items():
+        was = old.get((scope, name), old.get(("", name)))
+        if was is not None and was != v: looked.setdefault(was, set()).add(name)
+    return looked
+
+
+def prop(before):
+    """The text of a line up to a length -> the property or class prefix it sits under, flattened (border-radius -> borderradius)."""
+    m = re.search(r"([\w-]+?)-\[$", before) or re.search(r"([\w-]+)\s*[:=]\s*[\"']?[^;:{}\"'=]*$", before)
+    return m[1].lower().replace("-", "") if m else ""
+
+
+AXES = {"x", "y", "inline", "block", "top", "right", "bottom", "left", "row", "column", "start", "end"}
+# A longhand property -> the axis or side words a token must carry to fill it. A property not listed is a shorthand
+# (padding, gap, border-radius, p-[], rounded-[]) or has no axis (font-size): only a token with no axis word fills it.
+SIDE = {"paddinginline": {"x", "inline"}, "px": {"x", "inline"}, "paddingblock": {"y", "block"}, "py": {"y", "block"},
+        "paddingtop": {"top"}, "pt": {"top"}, "paddingright": {"right"}, "pr": {"right"}, "paddingbottom": {"bottom"}, "pb": {"bottom"},
+        "paddingleft": {"left"}, "pl": {"left"}, "rowgap": {"row", "y"}, "gapy": {"row", "y"}, "columngap": {"column", "x"}, "gapx": {"column", "x"},
+        "bordertopleftradius": {"top", "left"}, "bordertoprightradius": {"top", "right"}, "borderbottomleftradius": {"bottom", "left"},
+        "borderbottomrightradius": {"bottom", "right"}}
+
+
+def fits(p, names):
+    """The tokens of `names` whose family has property `p` and whose axis is the property's: padding-x fills padding-inline
+    and px-[], never the padding shorthand, which sets all four sides."""
+    def axis_ok(n):
+        ax = set(n.lstrip("-").split("-")) & AXES
+        want = SIDE.get(p)
+        return not ax if want is None else bool(ax) and (ax <= want if len(want) == 2 and want & {"x", "y"} else ax == want)
+    return {n for n in names if (p in FAMILY[family(n)] or (family(n) == "radius" and p.startswith("rounded"))) and axis_ok(n)}
+
+
+def length_hits(dirs, looked, own):
+    """-> ([(file, line number, text as written, px, tokens that fit)], files searched)."""
+    hits, files = [], 0
+    for d in dirs:
+        for at, subs, names in os.walk(d):
+            subs[:] = sorted(s for s in subs if s not in SKIP and not s.startswith("."))
+            for f in sorted(Path(at) / n for n in names):
+                if f.suffix not in EXT or f.resolve() in own: continue
+                files += 1
+                for n, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
+                    if "drift-ok" in line: continue
+                    for m in LENGTH.finditer(line):
+                        v = float(m[1]) * (16 if m[2].lower() == "rem" else 1)
+                        ok = fits(prop(line[:m.start()]), looked.get(v, ()))
+                        if ok: hits.append((f, n, m[0], v, ok))
+    return hits, files
+
+
+def length_part(dirs, looked, own):
+    """Lists hand-written copies of changed length tokens. Never edits and never sets the exit code: a length such as
+    8px is shared by much that is not the token, so the list is to be read, not applied."""
+    hits = length_hits(dirs, looked, own)[0]
+    shown = ", ".join(f"{v:g}px" for v in sorted(looked))
+    if not hits:
+        print(f"drift: no hand-written copy of a changed length ({shown}) was found under the properties those tokens are for")
+        return
+    print(f"drift: {len(hits)} hand-written lengths in {len({h[0] for h in hits})} files repeat a length token you changed ({shown}). "
+          "They are listed, never edited, and do not change the exit code.")
+    for f, n, text, v, ok in hits: print(f"  {os.path.relpath(f)}:{n}  {text}  was {', '.join(sorted(ok)[:3])}")
+    print("Where a place stands for the token named, write var() of that token in place of the length. A value meant to stay as written stays: put `drift-ok` on its line.")
 
 
 def project(root):
@@ -235,11 +360,20 @@ def main(root=ROOT, dirs=(), old=None, everything=False, fixing=False):
     if blocks(now)[1]:
         print(f"drift: tokens.css holds rules inside @media or another at-rule ({blocks(now)[1]}). They are not read: a GTC block stands at the top level.")
     listed, shared = stale(now, before)
-    if not listed and not shared:
-        print(f"drift: no colour token differs from {source}, so there is nothing to look for. For a change that is already committed: python3 drift.py --old <git ref>")
+    looked = moved_lengths(now, before)
+    if not listed and not shared and not looked:
+        print(f"drift: no colour or length token differs from {source}, so there is nothing to look for. For a change that is already committed: python3 drift.py --old <git ref>")
         return 0
     dirs = list(dirs) or [project(root)]
     own = {tokens.resolve(), Path(__file__).resolve(), Path(old or tokens).resolve()}   # an --old file is not source
+    code = colour_part(dirs, own, listed, shared, now, before, source, everything, fixing) if listed or shared else 0
+    if looked:
+        if not (listed or shared): print(f"drift: compared with {source}; no colour token differs")
+        length_part(dirs, looked, own)
+    return code
+
+
+def colour_part(dirs, own, listed, shared, now, before, source, everything, fixing):
     hits, files = scan(dirs, {**shared, **listed}, own)
     if fixing and hits:
         done = fix(hits, {**shared, **listed}, chooser(now, before, {c: listed.get(c, set()) | shared.get(c, set()) for c in {*listed, *shared}}))
@@ -339,6 +473,33 @@ def selftest():
         assert not listed and set(shared) == {(255, 255, 255, 255), (38, 38, 38, 255)}, "the card and the text still hold white and base-9: counted, not listed"
         (d / "tokens.css").write_text(dark)
         assert run() == 3 and run(everything=True) == 3, "only shared colours found: exit 3, to be read, and not a clean run"
+    with tempfile.TemporaryDirectory() as d:   # lengths: listed, never edited, exit code untouched
+        d = Path(d)
+        tok = (':root { --global-radius-8: 8px; --global-radius-12: 12px; --global-font-size-16: 1rem; --global-size-unit-24: 24px;\n'
+               '  --component-button-radius: var(--global-radius-8); --component-card-radius: var(--global-radius-12);\n'
+               '  --component-button-font-size: var(--global-font-size-16); --component-button-size: var(--global-size-unit-24); }\n'
+               '[data-component="button"][data-size="large"] { --component-button-radius: var(--global-radius-12); }\n')
+        assert family("--component-button-radius") == "radius" and family("--component-button-font-size") == "fontsize" and family("--component-button-size") is None
+        assert lengths(tok)["", "--component-button-font-size"] == 16 and lengths(tok)['[data-component="button"][data-size="large"]', "--component-button-radius"] == 12
+        (d / "tokens.css").write_text(tok); (d / "old.css").write_text(tok); (d / "package.json").write_text("{}"); (d / "src").mkdir()
+        src = {"a.html": '<button style="border-radius: 8PX !important; width: 8px">a</button>\n<i class="rounded-[8px] p-[8px]">b</i>\n'
+                         '<button style="border-radius: 0.5rem">c</button> <!-- drift-ok -->\n<div style="height: 24px">d</div>\n<button class="text-[16px]">f</button>\n',
+               "b.tsx": "const s = { borderRadius: '0.5rem', fontSize: 16 }\n",
+               "c.css": ".btn { border-radius: 8px }\n"}
+        for n, t in src.items(): (d / "src" / n).write_text(t)
+        def run(**k):
+            with contextlib.redirect_stdout(io.StringIO()) as o: return main(d, **{"old": str(d / "old.css"), **k}), o.getvalue()
+        assert run()[0] == 0
+        (d / "tokens.css").write_text(tok.replace("--component-button-radius: var(--global-radius-8)", "--component-button-radius: var(--global-radius-12)")
+                                      .replace("--global-size-unit-24: 24px", "--global-size-unit-24: 28px").replace("var(--global-font-size-16); --component-button-size", "14px; --component-button-size"))
+        assert moved_lengths((d / "tokens.css").read_text(), tok) == {8.0: {"--component-button-radius"}, 16.0: {"--component-button-font-size"}}, "a size token changed too, and is not looked for"
+        code, out = run()
+        assert code == 0 and out.count("was --component-button-radius") == 4 and out.count("was --component-button-font-size") == 1, out   # 8PX, rounded-[], 0.5rem in tsx, the stylesheet, text-[]; not width, p-[], drift-ok, fontSize: 16
+        assert run(fixing=True)[0] == 0 and all((d / "src" / n).read_text() == t for n, t in src.items()), "--fix never writes a length"
+        (d / "h.html").write_bytes("<p>café</p>\n".encode("latin-1")); rewrite(d / "h.html", lambda l: l.upper())
+        assert (d / "h.html").read_bytes() == "<p>café</p>\n".encode("latin-1"), "a file that is not UTF-8 is left byte for byte"
+    assert fits("padding", {"--component-b-padding-x", "--component-b-padding"}) == {"--component-b-padding"} and fits("px", {"--component-b-padding-x", "--component-b-padding"}) == {"--component-b-padding-x"}
+    assert fits("paddinginline", {"--component-b-padding-inline"}) and not fits("paddingtop", {"--component-b-padding-y"}) and fits("borderradius", {"--component-b-radius"})
     print("selftest ok")
 
 
