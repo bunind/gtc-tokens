@@ -287,7 +287,7 @@ def fits(p, names):
 
 
 def length_hits(dirs, looked, own):
-    """-> ([(file, line number, text as written, px, tokens that fit)], files searched)."""
+    """-> ([(file, line number, text as written, px, tokens that fit, column)], files searched)."""
     hits, files = [], 0
     for d in dirs:
         for at, subs, names in os.walk(d):
@@ -300,7 +300,7 @@ def length_hits(dirs, looked, own):
                     for m in LENGTH.finditer(line):
                         v = float(m[1]) * (16 if m[2].lower() == "rem" else 1)
                         ok = fits(prop(line[:m.start()]), looked.get(v, ()))
-                        if ok: hits.append((f, n, m[0], v, ok))
+                        if ok: hits.append((f, n, m[0], v, ok, m.start()))
     return hits, files
 
 
@@ -313,9 +313,14 @@ def length_part(dirs, looked, own):
         print(f"drift: no hand-written copy of a changed length ({shown}) was found under the properties those tokens are for")
         return
     print(f"drift: {len(hits)} hand-written lengths in {len({h[0] for h in hits})} files repeat a length token you changed ({shown}). "
-          "They are listed, never edited, and do not change the exit code.")
-    for f, n, text, v, ok in hits: print(f"  {os.path.relpath(f)}:{n}  {text}  was {', '.join(sorted(ok)[:3])}")
+          "They are listed, never edited, and do not change the exit code. Each place, the line as written, and the token it repeats:")
+    lines = {}
+    for f, n, text, v, ok, at in hits:
+        if (f, n) not in lines: lines[f, n] = f.read_text(errors="ignore").splitlines()[n - 1]
+        line = lines[f, n]; snip = line[max(at - 60, 0):at + len(text) + 20].strip()
+        print(f"  {os.path.relpath(f)}:{n}  {'…' * (at > 60)}{snip}{'…' * (at + len(text) + 20 < len(line))}  was {', '.join(sorted(ok)[:3])}")
     print("Where a place stands for the token named, write var() of that token in place of the length. A value meant to stay as written stays: put `drift-ok` on its line.")
+    print(f"drift: until then the change does not reach {'this place' if len(hits) == 1 else f'these {len(hits)} places'}. After fixing them, `python3 drift.py` lists what is left, no rebuild needed.")
 
 
 def project(root):
@@ -500,6 +505,14 @@ def selftest():
         assert (d / "h.html").read_bytes() == "<p>café</p>\n".encode("latin-1"), "a file that is not UTF-8 is left byte for byte"
     assert fits("padding", {"--component-b-padding-x", "--component-b-padding"}) == {"--component-b-padding"} and fits("px", {"--component-b-padding-x", "--component-b-padding"}) == {"--component-b-padding-x"}
     assert fits("paddinginline", {"--component-b-padding-inline"}) and not fits("paddingtop", {"--component-b-padding-y"}) and fits("borderradius", {"--component-b-radius"})
+    with tempfile.TemporaryDirectory() as d:   # the excerpt shows the length that was found, not the first equal one on the line
+        d = Path(d); (d / "package.json").write_text("{}")
+        tok = ':root { --global-radius-8: 8px; --global-radius-12: 12px; --component-button-radius: var(--global-radius-8); }\n'
+        (d / "old.css").write_text(tok); (d / "tokens.css").write_text(tok.replace("button-radius: var(--global-radius-8)", "button-radius: var(--global-radius-12)"))
+        (d / "x.html").write_text('<button style="width: 8px; height: 40px; margin: 0 auto; padding: 0 12px; color: inherit; font: inherit; border-radius: 8px">x</button>\n')
+        with contextlib.redirect_stdout(io.StringIO()) as o: main(d, old=str(d / "old.css"))
+        row = next(l for l in o.getvalue().splitlines() if "x.html:1" in l)
+        assert "border-radius: 8px" in row and "width: 8px" not in row, row
     print("selftest ok")
 
 
