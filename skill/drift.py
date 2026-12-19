@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GTC override check, for a lite root and a full one. Usage: python3 drift.py [folder ...] [--old <git ref | file>] [--all] [--fix] [--selftest]
+"""GTC override check, for a lite root and a full one. Usage: python3 drift.py [folder ...] [--old <git ref | file>] [--all] [--fix] [--as <colour>=<token> ...] [--selftest]
 
 A colour written by hand in the code that repeats a token's value does not follow the token. After you change
 a colour in tokens.css, this lists every such place, so you see where the change does not reach.
@@ -25,6 +25,10 @@ a colour in tokens.css, this lists every such place, so you see where the change
   stroke an `icon` one. A token that held the colour in the default theme goes before one that held it only in
   another. Tokens that hold the same colours in every brand and theme count as one. It edits markup
   and component files, never a stylesheet or an .svg: a colour there may be a rule of its own, so it stays listed.
+- --as '#525252=--theme-text-description' (repeat it for more colours): where a listed colour may stand for several
+  tokens, you name the one, a Theme or Component token. Every listed copy of that colour whose property reads that
+  token's role (color for a text token, background for a surface one, and so on) gets var() of it. Other colours,
+  other properties, stylesheets and drift-ok lines stay as they are; add --fix to also write what --fix settles.
 
 - Lengths too: a radius, font size, line height, padding or gap token whose px or rem value changed in any size mode
   has its old value listed under the properties its name is for (a `radius` token under border-radius and
@@ -188,7 +192,7 @@ def rewrite(f, line):
     if new != text: f.write_bytes(new.encode("utf-8"))
 
 
-def fix(hits, old, pick):
+def fix(hits, old, pick, assign=None):
     """Writes var() of the token over each hit that `pick` settles, outside stylesheets -> {token: places written}."""
     done = {}
     for f in sorted({h[0] for h in hits if h[0].suffix not in SHEETS}):
@@ -196,7 +200,9 @@ def fix(hits, old, pick):
             if "drift-ok" in text: return text
             def one(m):
                 c = find(m[0], old)
-                name = c and (word := reads(text[:m.start()])) and pick(c, word)
+                word = c and reads(text[:m.start()])
+                named = assign and word and next((t for (a, tol), t in assign.items() if max(abs(x - y) for x, y in zip(a, c)) <= tol), None)   # rgb() or oklch() a step off still names it
+                name = named if named and word in named.split("-") else c and word and pick(c, word)
                 if name: done[name] = done.get(name, 0) + 1
                 return f"var({name})" if name else m[0]
             return COLOUR.sub(one, text)
@@ -353,13 +359,21 @@ def earlier(root, old):
     return (r.stdout, ref) if r.returncode == 0 else (None, f"git has no tokens.css at {ref}")
 
 
-def main(root=ROOT, dirs=(), old=None, everything=False, fixing=False):
+def main(root=ROOT, dirs=(), old=None, everything=False, fixing=False, assign=()):
     tokens = root / "tokens.css"
     before, source = earlier(root, old)
     if before is None:
         print(f"drift: nothing to compare with: {source}. Commit tokens.css once, or name the earlier tokens: python3 drift.py --old <git ref | file>")
         return 2
     now = tokens.read_text()
+    named = {}
+    for pair in assign:   # --as <colour>=<token>
+        text, _, tok = pair.partition("=")
+        got = colour(text.strip())
+        if not got or not re.search(rf"{re.escape(tok.strip())}\s*:", now) or not tok.strip().startswith(("--theme-", "--component-")):
+            print(f"drift: --as {pair}: give a colour and a Theme or Component token that tokens.css declares, as in --as '#525252=--theme-text-description'. A --global step is never written in code.")
+            return 2
+        named[got] = tok.strip()
     if unread(now) or unread(before):
         print(f"drift: {max(unread(now), unread(before))} token values are written as color() and are not read. A change to one of them is not checked: search the code for its old colour yourself.")
     if blocks(now)[1]:
@@ -371,18 +385,19 @@ def main(root=ROOT, dirs=(), old=None, everything=False, fixing=False):
         return 0
     dirs = list(dirs) or [project(root)]
     own = {tokens.resolve(), Path(__file__).resolve(), Path(old or tokens).resolve()}   # an --old file is not source
-    code = colour_part(dirs, own, listed, shared, now, before, source, everything, fixing) if listed or shared else 0
+    code = colour_part(dirs, own, listed, shared, now, before, source, everything, fixing, named) if listed or shared else 0
     if looked:
         if not (listed or shared): print(f"drift: compared with {source}; no colour token differs")
         length_part(dirs, looked, own)
     return code
 
 
-def colour_part(dirs, own, listed, shared, now, before, source, everything, fixing):
+def colour_part(dirs, own, listed, shared, now, before, source, everything, fixing, named=None):
     hits, files = scan(dirs, {**shared, **listed}, own)
-    if fixing and hits:
-        done = fix(hits, {**shared, **listed}, chooser(now, before, {c: listed.get(c, set()) | shared.get(c, set()) for c in {*listed, *shared}}))
-        print(f"drift: --fix wrote var() in {sum(done.values())} of {len(hits)} places: " + (", ".join(f"{n} x var({t})" for t, n in sorted(done.items(), key=lambda d: -d[1])) or "none fits") + "."
+    if (fixing or named) and hits:   # --as alone writes only the colours it names; --fix also writes what the property settles
+        pick = chooser(now, before, {c: listed.get(c, set()) | shared.get(c, set()) for c in {*listed, *shared}}) if fixing else (lambda c, word: None)
+        done = fix(hits, {**shared, **listed}, pick, named)
+        print(f"drift: {'--fix' if fixing else '--as'} wrote var() in {sum(done.values())} of {len(hits)} places: " + (", ".join(f"{n} x var({t})" for t, n in sorted(done.items(), key=lambda d: -d[1])) or "none fits") + "."
               + (" Each place still draws the same colour in the brand and theme its token held that colour in. In the others it now follows the token, as the rest of its element does."
                  " Keep these edits: a --global step, the new colour or a rule scoped to one brand or theme there keeps one theme's value in every theme. Name in your report the places whose look changes.") * bool(done))
         hits, files = scan(dirs, {**shared, **listed}, own)
@@ -416,6 +431,8 @@ def colour_part(dirs, own, listed, shared, now, before, source, everything, fixi
             for f, n, text, _ in rows if everything else rows[:20]: print(f"    {os.path.relpath(f)}:{n}  {text}")
             if not everything and len(rows) > 20: print(f"    and {len(rows) - 20} more: python3 drift.py --all")
         print("Read every place. Where it stands for the token named, write var() of that token there. Leave a place that stands for something else.")
+        ex = next(iter(sorted({h[3] for h in maybe}, key=lambda c: -sum(h[3] == c for h in maybe))))
+        print(f"Where every copy of a colour stands for one token, name it once: python3 drift.py --as '{hexa(ex)}=<token>' writes var() of it over each copy whose property fits that token (color for a text token, background for a surface one).")
     if hits and not fixing:
         print("`python3 drift.py --fix` writes var() of the token for you where the property the colour sits under leaves one token to choose. It edits markup and component files, never a stylesheet: read those places yourself.")
     if not hits:
@@ -478,6 +495,18 @@ def selftest():
         assert not listed and set(shared) == {(255, 255, 255, 255), (38, 38, 38, 255)}, "the card and the text still hold white and base-9: counted, not listed"
         (d / "tokens.css").write_text(dark)
         assert run() == 3 and run(everything=True) == 3, "only shared colours found: exit 3, to be read, and not a clean run"
+        (d / "src/e.html").write_text('<p style="color: #FFFFFF">e</p>\n<p style="background: #ffffff">f</p>\n<p style="color: #ffffff">g</p> <!-- drift-ok -->\n')
+        assert run(assign=["#fff=--theme-text-nope"]) == 2, "a token tokens.css does not declare: refused"
+        assert run(assign=["#fff=--global-color-base-0"]) == 2, "a Global step: refused"
+        run(assign=["rgb(99.7% 100% 100%)=--theme-text-default"])
+        assert (d / "src/e.html").read_text().startswith('<p style="color: var(--theme-text-default)">e'), "--as with an rgb() a step off the colour still names it"
+        (d / "src/f.html").write_text('<p style="color: #ffffff">h</p>\n'); (d / "src/g.html").write_text('<a style="color: #262626">i</a>\n')
+        (d / "drift.py").write_text(Path(__file__).read_text())   # the command line reads tokens.css beside the script
+        r = subprocess.run([sys.executable, str(d / "drift.py"), "--old", str(d / "old.css"), "--as", "#fff=--theme-text-default"], cwd=d, capture_output=True, text=True)
+        (d / "drift.py").unlink()
+        assert "Usage" not in r.stdout and (d / "src/f.html").read_text() == '<p style="color: var(--theme-text-default)">h</p>\n', "--as from the command line"
+        assert (d / "src/g.html").read_text() == '<a style="color: #262626">i</a>\n', "--as alone leaves a colour it does not name, even one --fix would write"
+        assert (d / "src/e.html").read_text().splitlines() == ['<p style="color: var(--theme-text-default)">e</p>', '<p style="background: #ffffff">f</p>', '<p style="color: #ffffff">g</p> <!-- drift-ok -->'], "only a property that reads the token's role, never drift-ok"
     with tempfile.TemporaryDirectory() as d:   # lengths: listed, never edited, exit code untouched
         d = Path(d)
         tok = (':root { --global-radius-8: 8px; --global-radius-12: 12px; --global-font-size-16: 1rem; --global-size-unit-24: 24px;\n'
@@ -523,5 +552,10 @@ if __name__ == "__main__":
         i = argv.index("--old")
         if i + 1 == len(argv): sys.exit(__doc__)
         old = argv[i + 1]; del argv[i:i + 2]
+    named = []
+    while "--as" in argv:
+        i = argv.index("--as")
+        if i + 1 == len(argv): sys.exit(__doc__)
+        named.append(argv[i + 1]); del argv[i:i + 2]
     if any(a.startswith("--") and a not in ("--all", "--fix") for a in argv): sys.exit(__doc__)
-    sys.exit(main(dirs=[Path(a) for a in argv if not a.startswith("--")], old=old, everything="--all" in argv, fixing="--fix" in argv))
+    sys.exit(main(dirs=[Path(a) for a in argv if not a.startswith("--")], old=old, everything="--all" in argv, fixing="--fix" in argv, assign=named))
