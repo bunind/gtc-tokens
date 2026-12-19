@@ -106,6 +106,7 @@ def read(text):
         brand = re.fullmatch(r'\[data-brand="([\w-]+)"\]', sel)
         theme = re.fullmatch(r'\[data-theme="([\w-]+)"\], \.\1, \[data-theme="\1"\] \[data-brand\], \.\1 \[data-brand\]', sel)
         size = re.fullmatch(r'\[data-component="([\w-]+)"\]\[data-size="([\w-]+)"\]', sel)
+        if re.fullmatch(r':where\(\[data-brand\], \[data-theme="light"\](, \[data-theme="[\w-]+"\], \.[\w-]+)*\)', sel): continue   # css.py's text colour for an element that switches theme: no token
         if not (sel in (":root", DEFAULTS) or brand or theme or size):
             errors.append(f"selector is not a GTC block (:root, the defaults block, a brand, a theme or a component size): {sel}")
             continue

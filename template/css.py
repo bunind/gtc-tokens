@@ -108,7 +108,8 @@ def header(data):
             f"   Brands (modes on global.*): {', '.join(brands) or 'none yet'}.",
             f"   Colour steps Theme reads: {read}.",
             "   Retone for everyone: edit those steps' $value. For one brand: set them in global/color/brand.<name>.json.",
-            "   How to change a value: README.md. Rules: REFERENCE.md */"]
+            "   Theme points at Global steps, not colours: a Theme edit applies to every brand; no brand file changes.",
+            "   How to change a value: README.md, nothing else. REFERENCE.md only to add, rename or move a token. */"]
 
 def emit(root, warn=lambda m: print("warning: " + m, file=sys.stderr)):
     data = load(root)
@@ -127,6 +128,9 @@ def emit(root, warn=lambda m: print("warning: " + m, file=sys.stderr)):
     defaults = [((0, ":root"), globaldecls), ((0, ':root, [data-brand], [data-theme="light"]'), rootdecls)]
     for sel, decls in defaults + sorted(blocks.items()):
         out += [f"{sel[1]} {{"] + [f"  {k}: {v};" for k, v in sorted(decls.items())] + ["}", ""]
+    themes = sorted({k[1].split('"')[1] for k in blocks if k[0] == 2})
+    if themes and "--theme-text-default" in rootdecls:   # an element that switches theme or brand sets its own text colour: inherited text was resolved by its parent
+        out += [':where([data-brand], [data-theme="light"], ' + ", ".join(f'[data-theme="{m}"], .{m}' for m in themes) + ") {", "  color: var(--theme-text-default);", "}", ""]   # :where(): no specificity, a component's own colour still wins; no .light: no block declares it
     return "\n".join(out)
 
 def selftest():
@@ -144,6 +148,7 @@ def selftest():
     assert '[data-theme="dark"], .dark, [data-theme="dark"] [data-brand], .dark [data-brand] {' in css and '--theme-surface-page: var(--global-color-base-10);' in css, "dark block"
     assert '\n[data-brand="ocean"] {\n  --global-color-brand-2: #22d3ee;\n  --global-color-brand-3: #0e7490;\n}' in css, "brand block (brand file)"
     assert '[data-component="button"][data-size="small"] {' in css, "size block"
+    assert ':where([data-brand], [data-theme="light"], [data-theme="dark"], .dark) {\n  color: var(--theme-text-default);\n}' in css, "a theme on one element sets its own text colour"
     assert 'cubic-bezier(0, 0, 1, 1)' in css and '0px 1px 2px 0px #0000001a' in css, "composite values"
     print("selftest OK")
 
