@@ -103,7 +103,7 @@ def header(data):
     return ["/* Generated from the GTC token tree by css.py — do not edit; change the tokens and rerun.",
             "   Rebuild: python3 migrate.py . && python3 validate.py && python3 css.py",
             "   css.py then runs `drift.py --fix`, the override check beside tokens.css: where your code writes a changed token's colour by hand, it writes var() of the token there, so the change reaches the place. It lists what it leaves. Leave those colours to it: a --global step or the new colour written there by hand keeps one theme's value in every theme.",
-            "   Lengths: a hand-written copy of a changed radius, font size, line height, padding or gap is listed with its line, never edited. Fix those lines; then `python3 drift.py` lists what is left without a rebuild.",
+            "   Lengths: a hand-written copy of a changed radius, font size, line height, padding or gap on its own component's element is written as var() of the token by the rebuild; any other copy is listed with its line. Fix those lines; then `python3 drift.py` lists what is left without a rebuild.",
             '   Colours: write "#rrggbb"; the rebuild fills in components.',
             f"   Brands (modes on global.*): {', '.join(brands) or 'none yet'}.",
             f"   Colour steps Theme reads: {read}.",
