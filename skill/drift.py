@@ -33,7 +33,9 @@ a colour in tokens.css, this lists every such place, so you see where the change
 - Lengths too: a radius, font size, line height, padding or gap token whose px or rem value changed in any size mode
   has its old value listed under the properties its name is for (a `radius` token under border-radius and
   rounded-[...], a `font-size` one under font-size and text-[...], a padding-x one under padding-inline and px-[...],
-  and so on). Lengths are listed only: --fix never writes one, and they do not change the exit code. 8px is common,
+  and so on). Lengths do not change the exit code. --fix writes var() of a Component length token only where the
+  element or rule the length sits on is that token's component (its tag, class or data-component), outside
+  stylesheets and not inside a shorthand with several values. Every other copy is listed only: 8px is common,
   so whether a place stands for the token is yours to judge. A size, width or height token is not looked for: an
   element's height is usually the token plus padding, so a hand-written height rarely repeats the token's own value.
 
@@ -232,6 +234,58 @@ def family(name):
     return next((k for k in FAMILY if (k in words if k in ("radius", "padding", "gap") else k in flat)), None)
 
 
+PROPERTY = {"radius", "font", "line", "padding", "gap", "spacing", "border", "size", "height", "width"}
+
+
+def component_of(token):
+    """--component-icon-button-radius -> icon-button: every word between `component` and the first property word,
+    since a GTC level may hold hyphens (component.icon-button.radius). None for a token outside Component."""
+    words = token.lstrip("-").split("-")
+    if words[0] != "component": return None
+    return "-".join(itertools.takewhile(lambda w: w not in PROPERTY, words[1:])) or None
+
+
+def components(css):
+    """The component names tokens.css knows: from its --component-* tokens and its [data-component] size-mode blocks."""
+    out = {component_of(n) for n in re.findall(r"(--component-[\w-]+)\s*:", css)} | set(re.findall(r'\[data-component="([\w-]+)"\]', css))
+    return {c.lower() for c in out if c}
+
+
+def owner(seg, known):
+    """The component the element or rule in `seg` (the text since the last `<` or `}`) belongs to, or None.
+    Exact first: its tag (<icon-button>, <IconButton>), a whole class or data-component; in a CSS rule its selector's tag,
+    class or [data-component]. Only when nothing known matches exactly, a custom element's suffix (<ui-button> -> button),
+    the longest known one. A name inside another word or an attribute value (button-group, aria-label="Close button")
+    does not count. Two exact matches -> None: the element is not one component's."""
+    compact = {k.replace("-", ""): k for k in known}
+    head = seg.split("{")[0]
+    if "{" in seg and ("<" not in head or ">" in head):   # a CSS rule (in a stylesheet or a <style> on the same line): read its selector
+        exact = set()
+        for simple in re.split(r"[\s>+~,]+", head[head.rfind(">") + 1:].lower()):
+            tag = re.match(r"[\w-]+", simple)
+            exact |= {tag[0]} & known if tag else set()
+            exact |= set(re.findall(r"\.([\w-]+)", simple)) & known
+            exact |= set(re.findall(r"""\[data-component=["']?([\w-]+)["']?\]""", simple)) & known
+        return exact.pop() if len(exact) == 1 else None
+    tag = re.match(r"\s*<\s*([\w.-]+)", seg)
+    t = tag[1].lower() if tag else ""
+    exact = ({t} & known) | ({compact[t]} if t in compact else set())
+    exact |= {m.lower() for m in re.findall(r"""\bdata-component\s*=\s*["']([\w-]+)["']""", seg)} & known
+    for v in re.findall(r"""\bclass(?:Name)?\s*=\s*\{?\s*["'`]([^"'`]*)""", seg): exact |= set(v.lower().split()) & known
+    if exact: return exact.pop() if len(exact) == 1 else None
+    tail = [k for k in known if t.endswith("-" + k)]
+    return max(tail, key=len) if tail else None
+
+
+def others(line, at, ok, known):
+    """`ok` without the Component tokens of another component: a length on an element or rule that belongs to a component
+    tokens.css knows (an <input>, a .card) is that component's, not a copy of a changed button token. A place whose
+    owner is not known stays listed."""
+    seg = line[max(line.rfind("<", 0, at), line.rfind("}", 0, at), 0):at]
+    own = owner(seg, known)
+    return {n for n in ok if not own or component_of(n) in (None, own)}
+
+
 def px(text):
     """'8px', '0.5rem' -> 8.0; anything else -> None."""
     m = re.fullmatch(r"(\d*\.?\d+)(px|rem)", text.strip().lower())
@@ -292,7 +346,7 @@ def fits(p, names):
     return {n for n in names if (p in FAMILY[family(n)] or (family(n) == "radius" and p.startswith("rounded"))) and axis_ok(n)}
 
 
-def length_hits(dirs, looked, own):
+def length_hits(dirs, looked, own, known=frozenset()):
     """-> ([(file, line number, text as written, px, tokens that fit, column)], files searched)."""
     hits, files = [], 0
     for d in dirs:
@@ -306,20 +360,62 @@ def length_hits(dirs, looked, own):
                     for m in LENGTH.finditer(line):
                         v = float(m[1]) * (16 if m[2].lower() == "rem" else 1)
                         ok = fits(prop(line[:m.start()]), looked.get(v, ()))
+                        ok = others(line, m.start(), ok, known) if ok and known else ok
                         if ok: hits.append((f, n, m[0], v, ok, m.start()))
     return hits, files
 
 
-def length_part(dirs, looked, own):
-    """Lists hand-written copies of changed length tokens. Never edits and never sets the exit code: a length such as
-    8px is shared by much that is not the token, so the list is to be read, not applied."""
-    hits = length_hits(dirs, looked, own)[0]
+def pick_length(line, at, ok, known):
+    """The one Component token to write for a length at `at` in `line`, or None. Written only where the element or rule the
+    length sits in belongs to that token's component (see owner); a length that only shares a size with it stays listed."""
+    seg = line[max(line.rfind("<", 0, at), line.rfind("}", 0, at), 0):at]
+    own = owner(seg, known)
+    ok = {n for n in ok if own and component_of(n) == own}
+    return ok.pop() if len(ok) == 1 else None
+
+
+SHORTHAND = {"padding", "gap", "borderradius", "margin", "inset"}
+
+
+def fix_lengths(hits, looked, known):
+    """--fix: writes var() of the token over each listed length its own component's element or rule holds, outside
+    stylesheets -> {token: places written}. A shorthand with several values is left: which value is which side is its own."""
+    done = {}
+    for f in sorted({h[0] for h in hits if h[0].suffix not in SHEETS}):
+        def line(text):
+            if "drift-ok" in text: return text
+            def one(m):
+                v = float(m[1]) * (16 if m[2].lower() == "rem" else 1)
+                p = prop(text[:m.start()])
+                ok = fits(p, looked.get(v, ()))
+                if ok and p in SHORTHAND:
+                    decl = re.split(r"[;\"'`{}]", text[text.rfind(":", 0, m.start()) + 1:].lstrip().lstrip("\"'`"))[0]
+                    if len(re.sub(r"!\s*important", "", decl, flags=re.I).split()) != 1: ok = set()
+                name = ok and pick_length(text, m.start(), ok, known)
+                if name: done[name] = done.get(name, 0) + 1
+                return ("length:" if text[:m.start()].endswith("text-[") else "") + f"var({name})" if name else m[0]
+            return LENGTH.sub(one, text)
+        rewrite(f, line)
+    return done
+
+
+def length_part(dirs, looked, own, known=frozenset(), fixing=False):
+    """Lists hand-written copies of changed length tokens; with --fix first writes var() over those on the token's own
+    component (see fix_lengths). Never sets the exit code: a length such as 8px is shared by much that is not the token."""
+    hits = length_hits(dirs, looked, own, known)[0]
+    if fixing and hits:
+        done = fix_lengths(hits, looked, known)
+        print(f"drift: --fix wrote var() over {sum(done.values())} of {len(hits)} hand-written lengths: "
+              + (", ".join(f"{n} x var({t})" for t, n in sorted(done.items(), key=lambda d: -d[1])) or "none on its own component") + "."
+              + " Each now follows the token in every size, brand and theme. Keep these edits. Name in your report the places whose look changes." * bool(done))
+        hits = length_hits(dirs, looked, own, known)[0]
     shown = ", ".join(f"{v:g}px" for v in sorted(looked))
     if not hits:
         print(f"drift: no hand-written copy of a changed length ({shown}) was found under the properties those tokens are for")
         return
     print(f"drift: {len(hits)} hand-written lengths in {len({h[0] for h in hits})} files repeat a length token you changed ({shown}). "
-          "They are listed, never edited, and do not change the exit code. Each place, the line as written, and the token it repeats:")
+          + ("--fix leaves these: each is in a stylesheet, holds several values (padding: 8px 12px), or does not sit on the token's own component alone. " if fixing else "They are listed, never edited, and do not change the exit code. ")
+          + "Each place, the line as written, and the token it repeats:")
     lines = {}
     for f, n, text, v, ok, at in hits:
         if (f, n) not in lines: lines[f, n] = f.read_text(errors="ignore").splitlines()[n - 1]
@@ -388,7 +484,7 @@ def main(root=ROOT, dirs=(), old=None, everything=False, fixing=False, assign=()
     code = colour_part(dirs, own, listed, shared, now, before, source, everything, fixing, named) if listed or shared else 0
     if looked:
         if not (listed or shared): print(f"drift: compared with {source}; no colour token differs")
-        length_part(dirs, looked, own)
+        length_part(dirs, looked, own, components(now), fixing)
     return code
 
 
@@ -507,7 +603,7 @@ def selftest():
         assert "Usage" not in r.stdout and (d / "src/f.html").read_text() == '<p style="color: var(--theme-text-default)">h</p>\n', "--as from the command line"
         assert (d / "src/g.html").read_text() == '<a style="color: #262626">i</a>\n', "--as alone leaves a colour it does not name, even one --fix would write"
         assert (d / "src/e.html").read_text().splitlines() == ['<p style="color: var(--theme-text-default)">e</p>', '<p style="background: #ffffff">f</p>', '<p style="color: #ffffff">g</p> <!-- drift-ok -->'], "only a property that reads the token's role, never drift-ok"
-    with tempfile.TemporaryDirectory() as d:   # lengths: listed, never edited, exit code untouched
+    with tempfile.TemporaryDirectory() as d:   # lengths: listed, written by --fix only on their own component, exit code untouched
         d = Path(d)
         tok = (':root { --global-radius-8: 8px; --global-radius-12: 12px; --global-font-size-16: 1rem; --global-size-unit-24: 24px;\n'
                '  --component-button-radius: var(--global-radius-8); --component-card-radius: var(--global-radius-12);\n'
@@ -529,9 +625,25 @@ def selftest():
         assert moved_lengths((d / "tokens.css").read_text(), tok) == {8.0: {"--component-button-radius"}, 16.0: {"--component-button-font-size"}}, "a size token changed too, and is not looked for"
         code, out = run()
         assert code == 0 and out.count("was --component-button-radius") == 4 and out.count("was --component-button-font-size") == 1, out   # 8PX, rounded-[], 0.5rem in tsx, the stylesheet, text-[]; not width, p-[], drift-ok, fontSize: 16
-        assert run(fixing=True)[0] == 0 and all((d / "src" / n).read_text() == t for n, t in src.items()), "--fix never writes a length"
+        assert run(fixing=True)[0] == 0
+        assert (d / "src/a.html").read_text().splitlines()[:3] == ['<button style="border-radius: var(--component-button-radius) !important; width: 8px">a</button>',
+               '<i class="rounded-[8px] p-[8px]">b</i>', '<button style="border-radius: 0.5rem">c</button> <!-- drift-ok -->'], "--fix writes a length on its own component only"
+        assert (d / "src/b.tsx").read_text() == src["b.tsx"] and (d / "src/c.css").read_text() == src["c.css"], "no owner, or a stylesheet: left"
         (d / "h.html").write_bytes("<p>café</p>\n".encode("latin-1")); rewrite(d / "h.html", lambda l: l.upper())
         assert (d / "h.html").read_bytes() == "<p>café</p>\n".encode("latin-1"), "a file that is not UTF-8 is left byte for byte"
+    with tempfile.TemporaryDirectory() as d:   # a length on another component's element or rule is that component's, not listed
+        d = Path(d); (d / "package.json").write_text("{}")
+        tok = (':root { --global-radius-8: 8px; --global-radius-12: 12px; --component-button-radius: var(--global-radius-8);'
+               ' --component-input-radius: var(--global-radius-8); --component-icon-button-radius: var(--global-radius-8); }\n')
+        (d / "old.css").write_text(tok); (d / "tokens.css").write_text(tok.replace("button-radius: var(--global-radius-8); --component-input", "button-radius: var(--global-radius-12); --component-input"))
+        (d / "x.html").write_text('<ui-button style="border-radius: 8px">a</ui-button>\n<ui-input style="border-radius: 8px">b</ui-input>\n'
+                                  '<input class="input" style="border-radius:8px">\n<icon-button style="border-radius: 8px">c</icon-button>\n'
+                                  '<div class="partner" style="border-radius: 8px">d</div>\n<style>input.o-1 { border-radius: 8px; } button.o-1 { border-radius: 8px; }</style>\n')
+        (d / "y.css").write_text(".input { border-radius: 8px }\n.button, .input { border-radius: 8px }\n")
+        with contextlib.redirect_stdout(io.StringIO()) as o: main(d, old=str(d / "old.css"))
+        rows = [Path(l.split()[0]).name for l in o.getvalue().splitlines() if "was --component-button-radius" in l]
+        assert rows == ["x.html:1", "x.html:5", "x.html:6", "y.css:2"], o.getvalue()   # button, unknown div, button.o-1 rule, two components in one rule
+        assert owner('<ui-input style="', {"button", "input"}) == "input" and component_of("--component-icon-button-radius") == "icon-button"
     assert fits("padding", {"--component-b-padding-x", "--component-b-padding"}) == {"--component-b-padding"} and fits("px", {"--component-b-padding-x", "--component-b-padding"}) == {"--component-b-padding-x"}
     assert fits("paddinginline", {"--component-b-padding-inline"}) and not fits("paddingtop", {"--component-b-padding-y"}) and fits("borderradius", {"--component-b-radius"})
     with tempfile.TemporaryDirectory() as d:   # the excerpt shows the length that was found, not the first equal one on the line
