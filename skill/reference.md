@@ -1,4 +1,4 @@
-# GTC Tokens - starter template
+# GTC Tokens — starter template
 
 > **Source of truth:** [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md) — the numbered GTC rules, quoted from [the article](https://buninux.com/design-tokens).
 
@@ -107,7 +107,11 @@ Modes live under `$extensions`, in the vendor key `com.buninux.mode` [DTCG asks 
          "ocean": { "colorSpace": "srgb", "components": [0.0549, 0.4549, 0.5647], "hex": "#0e7490" } } } }
 ```
 
-Theme tokens keep aliasing the same Global steps per theme mode, so light, dark and every size come out right for every brand with no new theme lines: brand, theme and size stay three independent switches and never multiply. A brand that needs a different dark look gets different values on the Global steps the dark mode aliases — never a combined mode [`ocean-dark`] and never a brand mode on a Theme token. A brand overrides only the steps it changes; the rest fall back to the default brand. Each brand lives in its own file, `global/color/brand.<name>.json`, holding only its mode values on the steps it changes [`"3": {"$extensions": {"com.buninux.mode": {"ocean": "#0e7490"}}}`]; `$type` and `$value` stay in `color.json`, and the files merge into one token. In CSS a brand is one block of Global overrides [`[data-brand="ocean"] { --global-color-brand-3: #0e7490; }`]. Like every mode, it switches on the page root or on a single element: `css.py` declares the Theme and Component defaults again on each `[data-brand]` element so they pick up its Global values.
+Theme tokens keep aliasing the same Global steps per theme mode, so light, dark and every size come out right for every brand with no new theme lines: brand, theme and size stay three independent switches and never multiply. A brand that needs a different dark look gets different values on the Global steps the dark mode aliases — never a combined mode [`ocean-dark`] and never a brand mode on a Theme token. A brand overrides only the steps it changes; the rest fall back to the default brand.
+
+Each brand lives in its own file, `global/color/brand.<name>.json`, holding only its mode values on the steps it changes [`"3": {"$extensions": {"com.buninux.mode": {"ocean": "#0e7490"}}}`]; `$type` and `$value` stay in `color.json`, and the files merge into one token.
+
+In CSS a brand is one block of Global overrides [`[data-brand="ocean"] { --global-color-brand-3: #0e7490; }`]. Like every mode, it switches on the page root or on a single element: `css.py` declares the Theme and Component defaults again on each `[data-brand]` element so they pick up its Global values.
 
 ## Alias direction
 
@@ -118,7 +122,45 @@ Theme tokens keep aliasing the same Global steps per theme mode, so light, dark 
 
 The default flow: Component aliases Global for structural values; a component's look lives in Theme [`theme.button.*`], never as Component color tokens. The edge case: a structural value that must switch on a theme mode routes through Theme first. Say text should be bolder in light mode and thinner in dark: `component.button.font-weight → theme.button.font-weight`, with modes `light → {global.typography.font-weight.700}`, `dark → {global.typography.font-weight.400}`. The group is decided by *what the value varies by* [theme mode → Theme], not by token type.
 
-`validate.py` enforces this: every `{alias}` resolves, no `global.*` token holds an alias, no `theme.*` / `component.*` token stores a raw value, and no reference cycle exists. It also enforces the model rules it can see mechanically — no color tokens under `component.*`, factual numeric scale keys [`size-unit.12` = 12px, `opacity.8` = `0.08`; effects keys are elevation roles and exempt], no theme and size modes mixed in one token, no theme mode on a Component token [route it through Theme] and no size mode on a Theme token, no Theme aliasing Theme or Component aliasing Component, no Theme or Component name over five levels, no theme or size mode on a Global token [a Global mode is a brand], no brand or combined mode [`ocean-dark`] on a Theme or Component token, no `$type` outside the DTCG list [GTC invents no type], no Component token outside a component folder [`component.radius`], `$value` mirroring the default mode [`light` / `medium`], every token starting with `global` / `theme` / `component`, a Global level 2 that is one of the eight subgroups, no Theme token aliasing a Component token, no Component token whose alias chain ends in a colour [whatever `$type` it declares], no State [`hover`, `disabled`] before the last level, no Element named by context plus type [`sidebar-text`, `badge-color`], no mode named after a layout or screen [`tablet`, `dashboard`], no Global last level naming a value [`size-unit.small`, `duration.fast`, `color.white`, `color.indigo`; see Scale keys], a root that holds at least one token, and DTCG 2025.10 value shapes and units [no `"16px"` or `"#fff"` strings, shadow layers included; `px`/`rem`, `ms`/`s`; a `$type` on a group applies to its tokens; no `$extensions.mode`]. Run `python3 validate.py`.
+`validate.py` enforces this:
+
+- every `{alias}` resolves
+- no `global.*` token holds an alias
+- no `theme.*` / `component.*` token stores a raw value
+- no reference cycle exists
+
+It also enforces the model rules it can see mechanically.
+
+**Groups and aliases**
+- every token starting with `global` / `theme` / `component`
+- a Global level 2 that is one of the eight subgroups
+- no Component token outside a component folder [`component.radius`]
+- no color tokens under `component.*`
+- no Theme aliasing Theme or Component aliasing Component
+- no Theme token aliasing a Component token
+- no Component token whose alias chain ends in a colour [whatever `$type` it declares]
+
+**Modes**
+- no theme and size modes mixed in one token
+- no theme mode on a Component token [route it through Theme] and no size mode on a Theme token
+- no theme or size mode on a Global token [a Global mode is a brand]
+- no brand or combined mode [`ocean-dark`] on a Theme or Component token
+- no mode named after a layout or screen [`tablet`, `dashboard`]
+- `$value` mirroring the default mode [`light` / `medium`]
+
+**Naming**
+- no Theme or Component name over five levels
+- no State [`hover`, `disabled`] before the last level
+- no Element named by context plus type [`sidebar-text`, `badge-color`]
+- no Global last level naming a value [`size-unit.small`, `duration.fast`, `color.white`, `color.indigo`; see Scale keys]
+- factual numeric scale keys [`size-unit.12` = 12px, `opacity.8` = `0.08`; effects keys are elevation roles and exempt]
+
+**Values**
+- no `$type` outside the DTCG list [GTC invents no type]
+- DTCG 2025.10 value shapes and units [no `"16px"` or `"#fff"` strings, shadow layers included; `px`/`rem`, `ms`/`s`; a `$type` on a group applies to its tokens; no `$extensions.mode`]
+- a root that holds at least one token
+
+Run `python3 validate.py`.
 
 ## Working the tokens
 
@@ -153,7 +195,7 @@ Global holds raw values and aliases nothing. Theme and Component never store raw
 
 | `$type`       | format                      | example                                     |
 |---------------|-----------------------------|---------------------------------------------|
-| `color`       | object: `colorSpace`, `components`, optional `alpha`, 6-digit `hex` fallback that must match `components`. Write `"#rrggbb"`; `migrate.py` fills in `components` | `{ "colorSpace": "srgb", "components": [0.5569, 0.5647, 0.9608], "hex": "#8e90f5" }` |
+| `color`       | object: `colorSpace`, `components`, optional `alpha`, 6-digit `hex` fallback that must match `components` | `{ "colorSpace": "srgb", "components": [0.5569, 0.5647, 0.9608], "hex": "#8e90f5" }` |
 | `dimension`   | object: `value` + `unit` [`px` / `rem`] | `{ "value": 16, "unit": "px" }`  |
 | `number`      | unitless number             | `1.5` [line-height, opacity 0–1, z-index]   |
 | `fontWeight`  | number                      | `500`                                       |
@@ -163,6 +205,8 @@ Global holds raw values and aliases nothing. Theme and Component never store raw
 | `cubicBezier` | `[x1, y1, x2, y2]`          | `[0.42, 0, 0.58, 1]`                        |
 | `shadow`      | object, or an array of them; colour and lengths inside take the shapes above | `{ color, offsetX, offsetY, blur, spread, inset? }` |
 | alias         | `{name-path}` of any token  | `"{global.color.base.5}"`                   |
+
+For `color`, write `"#rrggbb"`; `migrate.py` fills in `components`.
 
 ## Tokens naming taxonomy
 
@@ -179,7 +223,9 @@ Every name is a path of levels plus a value at the end. Each level narrows what 
    └── hover    State       interaction: default, hover, active
 ```
 
-**A name has two parts.** The *name-path*: a dot-separated chain of levels that shows where the token belongs. The *value*: the final level, holding the actual reference used in code [a `{global.*}` alias or a raw value]. `global.color.base.1` is three levels [`global`, `color`, `base`] and the value `1`; in `component.button.font-size` the value is `font-size`, and it names the value type [spacing, color, font spec], so `component.input.spacing-gap` reads as group, element and value type; in `theme.input.surface` the value is `surface`. A complex token has no separate value: in `theme.button.primary.alpha.hover` the final State level `hover` already carries the alias. There is no fixed "property" slot before the value, and no level is added just to hold one. Separators follow one rule: **a dot separates levels, a hyphen joins words inside one level** [`size-unit`,`font-size`, `spacing-gap` are single levels; `surface.page`,`base.1`, `font-size.16` are level boundaries — never `surface-page` or `base-1`].
+**A name has two parts.** The *name-path*: a dot-separated chain of levels that shows where the token belongs. The *value*: the final level, holding the actual reference used in code [a `{global.*}` alias or a raw value]. `global.color.base.1` is three levels [`global`, `color`, `base`] and the value `1`; in `component.button.font-size` the value is `font-size`, and it names the value type [spacing, color, font spec], so `component.input.spacing-gap` reads as group, element and value type; in `theme.input.surface` the value is `surface`. A complex token has no separate value: in `theme.button.primary.alpha.hover` the final State level `hover` already carries the alias. There is no fixed "property" slot before the value, and no level is added just to hold one.
+
+Separators follow one rule: **a dot separates levels, a hyphen joins words inside one level** [`size-unit`, `font-size`, `spacing-gap` are single levels; `surface.page`, `base.1`, `font-size.16` are level boundaries — never `surface-page` or `base-1`].
 
 | Level      | Meaning                                        | Example             |
 |------------|------------------------------------------------|---------------------|
@@ -189,7 +235,9 @@ Every name is a path of levels plus a value at the end. Each level narrows what 
 | Identifier | Recognizes one token inside its level          | `blue`, `dark`      |
 | State      | Interaction or condition, always last          | `default`, `hover`, `disabled` |
 
-**Classifier** defines alternative token variants or categories [e.g. `secondary`, `tertiary`]. Use it only after the Group or Element level. Include it where the value is variant-specific — appearance/semantic tokens that pick a variant's look [`surface`, `text`] — and leave variant-agnostic structural tokens bare [`spacing-gap`, `radius`, `size`], since geometry is the same across variants. A structural value that differs per variant does take it [`component.button.icon.size` for an icon-only button]. A component's default variant is named `primary` [or `base`], never `default` — `default` is a State and always comes last. As the last level of a shared look [`theme.text.default`, `theme.border.default`] it is that State — the look in its default condition — not a variant name. A single-variant component may omit the Classifier entirely:
+**Classifier** defines alternative token variants or categories [e.g. `secondary`, `tertiary`]. Use it only after the Group or Element level. Include it where the value is variant-specific — appearance/semantic tokens that pick a variant's look [`surface`, `text`] — and leave variant-agnostic structural tokens bare [`spacing-gap`, `radius`, `size`], since geometry is the same across variants. A structural value that differs per variant does take it [`component.button.icon.size` for an icon-only button].
+
+A component's default variant is named `primary` [or `base`], never `default` — `default` is a State and always comes last. As the last level of a shared look [`theme.text.default`, `theme.border.default`] it is that State — the look in its default condition — not a variant name. A single-variant component may omit the Classifier entirely:
 
 ```
 theme.button.primary.surface          variant-specific → classified
@@ -238,7 +286,9 @@ These are *token types*, not folders. Related types share one folder/file under 
 
 ## Scale keys
 
-Each token type's keys are the actual scale. A Global last level is the value itself, a step in order, or a role — never the value's name: `size-unit.12` ✓ `size-unit.small` ✗, `color.base.0` ✓ `color.white` ✗, `color.brand` ✓ `color.indigo` ✗. Anything that can be named by its value is: **numeric keys are factual** — `size-unit.12` is `12px`, `font-size.16` is `16px`, `radius.8` is `8px`, `font-weight.700` is `700`, `duration.200` is `200ms`. A decimal or negative value keeps one level with hyphens [`line-height.1-5` = `1.5`, `letter-spacing.-0-2` = `-0.2px`]. Only what can't be named by its value — a colour, a shadow or blur [an elevation step, paired with its shadow], an easing curve, a stacking layer — takes a step or a role. The key *is* the value, so an agent never has to guess. The steps listed below are the starter template's defaults, **not a closed set**: a project extends any scale with new factual keys (`size-unit.14`, `font-size.11`, new ramp steps) whenever its design uses the value — membership in these lists is never an audit finding. Conventions per type:
+Each token type's keys are the actual scale. A Global last level is the value itself, a step in order, or a role — never the value's name: `size-unit.12` ✓ `size-unit.small` ✗, `color.base.0` ✓ `color.white` ✗, `color.brand` ✓ `color.indigo` ✗. Anything that can be named by its value is: **numeric keys are factual** — `size-unit.12` is `12px`, `font-size.16` is `16px`, `radius.8` is `8px`, `font-weight.700` is `700`, `duration.200` is `200ms`. A decimal or negative value keeps one level with hyphens [`line-height.1-5` = `1.5`, `letter-spacing.-0-2` = `-0.2px`]. Only what can't be named by its value — a colour, a shadow or blur [an elevation step, paired with its shadow], an easing curve, a stacking layer — takes a step or a role. The key *is* the value, so an agent never has to guess.
+
+The steps listed below are the starter template's defaults, **not a closed set**: a project extends any scale with new factual keys (`size-unit.14`, `font-size.11`, new ramp steps) whenever its design uses the value — membership in these lists is never an audit finding. Conventions per type:
 
 - **color** — neutral ramp `base.0…base.10`, light → dark [`base.0` = `#ffffff`, `base.10` = `#0a0a0a`]. Hue ramps `brand`, `blue`, `red`, `green`, `yellow`, `orange`, `teal`, `purple` each run `1…5`, light → dark [`3` is the mid/base hue].
 - **opacity** — nested under color, so the path is `global.color.opacity.N`, **not** `global.opacity.N`. Keys `0, 8, 16, 24, 32, 48, 64, 80, 100` = percent; value is `0–1`.
