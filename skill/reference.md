@@ -1,4 +1,4 @@
-# GTC Tokens — starter template
+# GTC Tokens — Starter Template
 
 > **Source of truth:** [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md) — the numbered GTC rules, quoted from [the article](https://buninux.com/design-tokens).
 
