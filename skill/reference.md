@@ -242,8 +242,8 @@ A component's default variant is named `primary` [or `base`], never `default` �
 ```
 theme.button.primary.surface          variant-specific → classified
 component.button.font-size            structural      → bare
-component.button.radius                structural      → bare
-theme.input.surface                    single variant  → omitted
+component.button.radius               structural      → bare
+theme.input.surface                   single variant  → omitted
 ```
 
 The taxonomy rests on three rules:
