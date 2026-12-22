@@ -6,15 +6,6 @@ With GTC agents find right token 4.1× more often, and land changes correctly on
 
 [Read the benchmark and model description →](https://buninux.com/design-tokens)
 
-The repo includes a Claude Code skill and a starter template for the [GTC tokens model](https://buninux.com/design-tokens).
-
-GTC solves four problems that drive up AI costs and cause brand inconsistencies:
-
-- **Token naming**: how to name tokens so agents never uses raw values.
-- **Composition**: how to structure tokens so they scale with no extra cost.
-- **Scope control**: how far a token should go, globally, per product, or per component.
-- **Predictability**: how agents use design tokens to build components, fix issues, and extend the system without human interference.
-
 ## Using as a Claude Code skill
 
 Clone this repo and copy the skill into your skills folder:
