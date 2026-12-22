@@ -1,6 +1,10 @@
 # GTC Design Tokens
 
-GTC (Global, Theme, and Component) is a design token model that installs design token rules into your project, helping cut AI spend by more than half on common design tasks, such as color palette updates, component creation, multi-theme management, and any other task you can think of in a design system context. GTC makes common tasks predictable for AI, so complex visual changes and redesigns land on the first try with a much higher success rate and less AI spend.
+GTC (Global, Theme, and Component) is a design token model that installs design token rules into your project, helping cut AI spend by more than half on common design tasks, such as color palette updates, component edits, and multi-brand management.
+
+With GTC agents find right token 4.1× more often, and land changes correctly on the first try with an 88% success rate, while costing at least 64% less than any other popular token systems tested, including Tailwind, shadcn, and Material Design.
+
+[Read the benchmark and model description →](https://buninux.com/design-tokens)
 
 The repo includes a Claude Code skill and a starter template for the [GTC tokens model](https://buninux.com/design-tokens).
 
