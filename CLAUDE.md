@@ -2,7 +2,7 @@
 
 ## README.md is locked
 
-The approved version of `README.md` is commit `1b014d9` (2026-12-22). See it with `git show 1b014d9:README.md`.
+The approved version of `README.md` is commit `b13156f` (2026-12-22). See it with `git show b13156f:README.md`.
 
 - Do not edit `README.md` unless the user asks for that exact change.
 - Whenever you change the skill (`skill/`) or the template (`template/`), ask the user before finishing: "Does the README need an update for this?" Name the README lines the change touches. Edit only after they say yes.
