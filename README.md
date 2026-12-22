@@ -4,7 +4,7 @@ GTC (Global, Theme, and Component) is a design token model that installs design 
 
 With GTC agents find right token 4.1× more often, and land changes correctly on the first try with an 88% success rate, while costing at least 64% less than any other popular token systems tested, including Tailwind, shadcn, and Material Design.
 
-[Read the benchmark and model description](https://buninux.com/design-tokens)
+[Read the Benchmark and Model Description](https://buninux.com/design-tokens)
 
 ## Using as a Claude Code skill
 
