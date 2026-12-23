@@ -589,7 +589,7 @@ const GTC_PREFIX = /^(global|theme|component)-/
 // multi-word levels kept whole when a CSS var name is re-dotted
 const JOINED = ['size-unit', 'font-family', 'font-size', 'line-height', 'font-weight',
   'letter-spacing', 'spacing-gap', 'padding-inline', 'padding-block', 'padding-top',
-  'padding-bottom', 'border-width', 'border-style', 'z-index', 'icon-size',
+  'padding-bottom', 'border-width', 'border-style', 'z-index', 'icon-size', 'icon-only',
   'inverse-primary', 'inverse-secondary', 'inverse-tertiary', 'high-contrast',
   'min-width', 'max-width', 'min-height', 'max-height', 'underline-offset',
   // compound element names stay one level (a dot would invent fake levels)
@@ -813,11 +813,14 @@ function build(inventory, compiled, resolver) {
     for (const name of names) { const c = chase(name, mode, new Set(), false); if (c.value != null) return { name, raw: c.value } }
     return null
   }
-  // a size key off the scale is a variant of its own: icon → component.button.icon.size, icon-sm → the same token, small
+  // a size key off the scale is a variant of its own: icon → component.button.icon-only.size, icon-sm → the same token, small.
+  // shadcn's `icon` is the icon-only square button, so it lands on `icon-only`: `icon` stays free for the glyph part
+  const VARIANT_LEVEL = { icon: 'icon-only' }
+  const level = k => VARIANT_LEVEL[k] ?? kebab(k)
   const sizeSlot = at => {
     if (!at.rawSize || at.size) return { mode: at.size || 'medium' }
     const m = /^(.+)-([a-z0-9]+)$/.exec(at.rawSize)
-    return m && SIZE_KEYS[m[2]] ? { variant: kebab(m[1]), mode: SIZE_KEYS[m[2]] } : { variant: kebab(at.rawSize), mode: 'medium' }
+    return m && SIZE_KEYS[m[2]] ? { variant: level(m[1]), mode: SIZE_KEYS[m[2]] } : { variant: level(at.rawSize), mode: 'medium' }
   }
   const tokens = new Map()     // path -> {type, modes: Map, sources: Set, group}
   const report = {
@@ -1051,7 +1054,9 @@ function build(inventory, compiled, resolver) {
       }
       for (const at of attrs) {
         const s = sizeSlot(at)
-        put(['component', el, s.variant, dimId].filter(Boolean).join('.'), 'dimension', s.mode, a, src)
+        // `size-N` sets width and height to one value: a square, so one `size` token, no twin `width`
+        const id = dimId === 'width' && /(^|:)size-/.test(hit.cls ?? '') ? 'size' : dimId
+        put(['component', el, s.variant, id].filter(Boolean).join('.'), 'dimension', s.mode, a, src)
       }
       return
     }

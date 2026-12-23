@@ -235,7 +235,7 @@ Separators follow one rule: **a dot separates levels, a hyphen joins words insid
 | Identifier | Recognizes one token inside its level          | `blue`, `dark`      |
 | State      | Interaction or condition, always last          | `default`, `hover`, `disabled` |
 
-**Classifier** defines alternative token variants or categories [e.g. `secondary`, `tertiary`]. Use it only after the Group or Element level. Include it where the value is variant-specific — appearance/semantic tokens that pick a variant's look [`surface`, `text`] — and leave variant-agnostic structural tokens bare [`spacing-gap`, `radius`, `size`], since geometry is the same across variants. A structural value that differs per variant does take it [`component.button.icon.size` for an icon-only button].
+**Classifier** defines alternative token variants or categories [e.g. `secondary`, `tertiary`]. Use it only after the Group or Element level. Include it where the value is variant-specific — appearance/semantic tokens that pick a variant's look [`surface`, `text`] — and leave variant-agnostic structural tokens bare [`spacing-gap`, `radius`, `size`], since geometry is the same across variants. A structural value that differs per variant does take it [`component.button.icon-only.size` for an icon-only button; `component.button.icon.size` is the glyph inside].
 
 A component's default variant is named `primary` [or `base`], never `default` — `default` is a State and always comes last. As the last level of a shared look [`theme.text.default`, `theme.border.default`] it is that State — the look in its default condition — not a variant name. A single-variant component may omit the Classifier entirely:
 

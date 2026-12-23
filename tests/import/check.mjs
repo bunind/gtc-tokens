@@ -85,8 +85,10 @@ try {
   assert.ok(!rep.bindings.some(b => b.property === 'font-weight' && /^\{global\./.test(b.token ?? '')), 'font-weight still bound straight to Global')
 
   // 5c — nothing a component uses is left bound straight to Global: the off-scale `icon` size key is a
-  // variant level, shadow-xs is a Global step behind a Theme token, the default easing a Component token
-  assert.ok(tokens['component.button.icon.size'], 'component.button.icon.size missing: the icon size key was not read as a variant')
+  // variant level named `icon-only` (`icon` stays free for the glyph part), shadow-xs is a Global step behind a Theme token, the default easing a Component token
+  assert.ok(tokens['component.button.icon-only.size'], 'component.button.icon-only.size missing: the icon size key was not read as a variant')
+  assert.ok(!tokens['component.button.icon-only.width'], 'component.button.icon-only.width emitted: size-9 is a square, one size token')
+  assert.ok(!tokens['component.button.icon.size'], 'component.button.icon.size emitted: `icon` must stay free for the glyph part')
   assert.strictEqual(tokens['theme.button.primary.shadow']?.$value, '{global.effects.shadow.1}', 'shadow-xs did not come in as theme.button.primary.shadow → global.effects.shadow.1')
   assert.strictEqual(tokens['component.button.easing']?.$type, 'cubicBezier', 'component.button.easing missing')
   const direct = rep.bindings.filter(b => !b.screen && /^\{global\./.test(b.token ?? ''))
