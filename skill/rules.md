@@ -2,9 +2,9 @@
 
 Source: https://buninux.com/design-tokens. Served for agents at https://buninux.com/design-tokens/rules.md.
 
-Every rule below quotes the article word for word. The article explains the rules, this file numbers them. A gap counts only if it breaks a numbered rule here.
+The article explains the model. This file is the full rule set. A rule quotes the article word for word, or is marked `repo rule` where the article does not state it. Both count the same. A gap counts only if it breaks a numbered rule here.
 
-Tie to the article: `python3 validate.py --article <file or URL>` names any rule whose quote is no longer in the article text.
+Tie to the article: `python3 validate.py --article <file or URL>` names any rule whose quote is no longer in the article text, and any section link that no longer leads to a section. CI runs it every day.
 
 Kind: **check** means `validate.py` must reject a token that breaks it. **prose** means the rule is stated in `SKILL.md` / `reference.md` only, because a script can't judge it.
 
@@ -14,69 +14,69 @@ Outcome: what following the rule gets you. Use it to judge a prose rule in a cas
 
 | # | Rule | Quote | Outcome | Section | Kind |
 |---|---|---|---|---|---|
-| G1 | Every token is in Global, Theme or Component | "Every token belongs to a group: Global, Theme, or Component." | Every token has a home, so people and agents look in one of three groups instead of one flat list | [Token groups] | check |
-| G2 | Group is the first level and the only mandatory one | "Group: always the first level" / "Only Group is a mandatory level" | The first word tells you how far a change goes: across the system, per theme, or per component | [Taxonomy rules] | check |
+| G1 | Every token is in Global, Theme or Component | "In GTC, only the first level is fixed: it's either Global, Theme, or Component." | Every token has a home, so people and agents look in one of three groups instead of one flat list | [Token groups] | check |
+| G2 | Group is the first level and the only mandatory one | "Group: always the first level" / "In GTC, only the first level is fixed" | The first word tells you how far a change goes: across the system, per theme, or per component | [Taxonomy rules], [Token groups] | check |
 
 ## Level order
 
 | # | Rule | Quote | Outcome | Section | Kind |
 |---|---|---|---|---|---|
-| L1 | Fixed order: Group, Element, Classifier, Identifier, State; skip unused levels, never reorder | "Every name follows one fixed order: Group, then any of Element, Classifier, Identifier, and State. … the other levels never appear out of order. Omit any level the token does not need." | You could write the next token name without looking it up | [Taxonomy rules] | prose: the first level (G2) and the last (L2) are checked; a script can't tell an Element from a Classifier or Identifier |
-| L2 | State is always last; nothing follows it | "State: the interaction or condition the value applies to, always last (e.g., default, hover, active, disabled)." / "complex tokens … don't include a value, because the final State level already carries a token aliased to the Global value." | `theme.button.hover` is enough to write `theme.button.disabled` | [Taxonomy rules] | check |
+| L1 | Fixed order: Group, Element, Classifier, Identifier, State; skip unused levels, never reorder | "The other levels keep a fixed order but appear only when the token needs them." | You could write the next token name without looking it up | [Token groups], [Taxonomy rules] | prose: the first level (G2) and the last (L2) are checked; a script can't tell an Element from a Classifier or Identifier |
+| L2 | State is always last; nothing follows it | "State: the interaction or condition the value applies to, always last (e.g., default, hover, active, disabled)." | `theme.button.hover` is enough to write `theme.button.disabled` | [Taxonomy rules] | check |
 | L3 | Classifier comes only after Group or Element | "Classifier … Can be used only after the Group or Element levels." | A variant like `primary` always reads as a variant of the level before it | [Taxonomy rules] | prose |
-| L4 | Add a level only when needed to remove ambiguity | "GTC uses the minimum number of levels required to describe a token, and adds a level only when removing it would leave the token ambiguous." | Names stay short where they can be and specific where they need to be | [Taxonomy rules] | prose |
+| L4 | Add a level only when needed to remove ambiguity | "Each level narrows the one before it, and the name stops as soon as it's clear." | Names stay short where they can be and specific where they need to be | [Taxonomy rules] | prose |
 | L5 | Name by design role, never by screen, feature or layout (tokens and modes) | "Name tokens and modes by design role, never by screen, feature, or layout specification." Don't: badge-color, ios-typography, sidebar-text, login-spacing, card-badge; modes phone, tablet, expanded, marketing, dashboard | People and agents find the token they need instead of adding a near-duplicate for each screen | [Taxonomy rules] | check: an Element ending in a type word, and the layout modes. prose: any other context name, judged by the `:audit` rule pass |
-| L6 | Theme and Component names take at most five levels; Global has no cap | "A Global token usually takes three (global.color.base.0), a Theme or Component token up to five (theme.button.primary.blue.hover)." + L1's five slots, each used once | A button hover color takes four levels (`theme.button.primary.hover`), not a seven-level chain | [FAQ], [Taxonomy rules] | check |
+| L6 | Theme and Component names take at most five levels; Global has no cap | "the State itself in a full five-level name (hover in theme.button.primary.base.hover)" + L1's five slots, each used once | A button hover color takes four levels (`theme.button.primary.hover`), not a seven-level chain | [Taxonomy rules] | check |
 | L7 | A name says why the token exists before where it is used | "A token's name must always reflect why a token exists before where it's used, encoding the full path down to its value." | A reviewer reads the group, the element and the value type straight off the name | [Taxonomy rules] | prose |
 
 ## Global
 
 | # | Rule | Quote | Outcome | Section | Kind |
 |---|---|---|---|---|---|
-| GL1 | The token type fills the Element slot in Global | "In Global, which has no UI element, the parameter type fills this slot (e.g. color, radius)." / "The subgroup is always the second level of a Global token name, right after global: global.radius.8." / Global card: "Sets system-shared token types: typography, size-units, colors, effects, borders, radius, motion, and z-index." | Every primitive type has a predictable place, so a person or an agent goes straight to it | [Taxonomy rules], [Global tokens], [Token groups] | check |
-| GL2 | Types are DTCG types; none are invented | "In GTC, none of the token types are invented. Each one maps to a type from the Design Tokens Community Group (DTCG)" | Design tools and codebases all read the same types | [Token types] | check |
-| GL3 | Default types: size-unit, color, opacity, font-family, font-size, line-height, font-weight, letter-spacing, radius, border, shadow, blur, motion, z-index | "The GTC model defines the following token types by default" | A new set starts from the same types the template ships | [Token types] | prose: the template ships them; "by default" is not a closed list |
-| GL4 | Leave out types the product doesn't use | "If our product won't need a particular type, it's better to leave it outside the system." | The set holds only the types the product uses, so there is less to maintain | [Token types] | prose |
-| GL5 | Raw values live only in Global | "the underlying value lives in exactly one place: a Global token" | Change a value once, and every token that aliases it updates too | [What are design tokens] | check |
-| GL6 | Last level is the value for sizes, weights, durations; a role or step for colors, shadows, z-index | "For sizes, weights and durations, the last level is the value itself … A color or a shadow can't be named by its value, so its last level is a role or a step in order" Don't: global.size-unit.small, global.color.indigo, global.color.white | `global.size-unit.12` is always 12px, `global.color.base.0` always the lightest neutral | [Global tokens] | check |
+| GL1 | The token type fills the Element slot in Global | "Holds every token type, sorted into eight folders: color, typography, size-unit, radius, border, effects, motion, and z-index." / "global is the Group, color is the Element" | Every primitive type has a predictable place, so a person or an agent goes straight to it | [Token groups], [Naming convention] | check |
+| GL2 | Types are DTCG types; none are invented | "Every token type in GTC maps to a type from Design Tokens Community Group (DTCG) format." | Design tools and codebases all read the same types | [Token types] | check |
+| GL3 | Default types: size-unit, color, opacity, font-family, font-size, line-height, font-weight, letter-spacing, radius, border, shadow, blur, motion, z-index | "The GTC model recognizes the following token types by default" | A new set starts from the same types the template ships | [Token types] | prose: the template ships them; "by default" is not a closed list |
+| GL4 | Leave out types the product doesn't use | repo rule | The set holds only the types the product uses, so there is less to maintain | this file | prose |
+| GL5 | Raw values live only in Global | "Global tokens (also known as primitives) hold every raw value in the system" / "the underlying value lives in a single place" | Change a value once, and every token that aliases it updates too | [Global tokens], [What are design tokens] | check |
+| GL6 | Last level is the value for sizes, weights, durations; a role or step for colors, shadows, z-index | "The last part of a Global token must name the value itself or its step on a scale." / "In tokens for sizes, weights, durations, and everything numerical, the last part of the name must match the value" Don't: global.size-unit.small, global.color.indigo, global.color.white | `global.size-unit.12` is always 12px, `global.color.base.0` always the lightest neutral | [Global tokens] | check |
 | GL7 | Global modes: brand or platform (ios, android) | "Global: brand and platform modes (iOS, Android)." | A switch in Global mode flows into the existing modes in Theme and Component | [Token modes] | check |
-| GL8 | Components never read Global directly | "Global tokens are never applied to components directly. Instead, Theme and Component tokens reference them, and a component reads only those." | A Global change reaches a component only through the token it reads, so every change goes exactly as far as it needs to | [Global tokens] | prose |
-| GL9 | Screens and one-off layouts get no tokens; sizes from Global, colors from Theme | "These objects and screens get no tokens of their own, so they take sizes straight from Global tokens and colors from Theme tokens." | The token set grows with components, not with pages | [Global tokens] | prose |
-| GL10 | Code reads a Theme or Component token, never a hex copied from one; a value kept as written is marked deliberate | "A component or a screen reads a Theme or Component token, never a hex value copied from one." / "If a value must stay as written, e.g., a partner's logo color or a chart series, mark it as deliberate in the code." | Every color follows the next change; a hand-written copy keeps the old value in every theme and brand | [Global tokens] | prose: a token tree can't show what code writes; `drift.py` lists a hand-written copy of a changed token's colour and skips a line marked `drift-ok` |
+| GL8 | Components never read Global directly | "They're never applied to components directly, but serve as a pool of values for Theme and Component tokens." | A Global change reaches a component only through the token it reads, so every change goes exactly as far as it needs to | [Global tokens] | prose |
+| GL9 | Screens and one-off layouts get no tokens; sizes from Global, colors from Theme | "These objects get no tokens of their own, so they can take sizes straight from Global tokens and colors from Theme tokens." | The token set grows with components, not with pages | [Global tokens] | prose |
+| GL10 | Code reads a Theme or Component token, never a hex copied from one; a value kept as written is marked deliberate | "People and agents use tokens in place of hardcoded values like hex colors (#FFFFFF) and font sizes (16px) to style the interface" / repo rule: a component or a screen reads a Theme or Component token, and a value that must stay as written, e.g., a partner's logo color or a chart series, is marked as deliberate in the code | Every color follows the next change; a hand-written copy keeps the old value in every theme and brand | [Article] | prose: a token tree can't show what code writes; `drift.py` lists a hand-written copy of a changed token's colour and skips a line marked `drift-ok` |
 
 ## Theme
 
 | # | Rule | Quote | Outcome | Section | Kind |
 |---|---|---|---|---|---|
-| T1 | Theme aliases only Global, never Component | "Theme tokens can only point at Global tokens, never at Component tokens." | Color decisions flow one way: from Global, through Theme, into the component | [Theme tokens] | check |
-| T2 | One name across all modes; each mode points at a different Global token | "A theme token keeps one name across every mode, and each mode points it at a different Global token." | Switch the mode and the element restyles, with no edits to the component | [Theme tokens] | prose: one name per token holds by construction; two modes may share a Global token when the looks agree |
-| T3 | Theme groups tokens by element | "Theme groups tokens by element" | A button's colors sit together in `theme.button` | [Theme tokens] | prose |
+| T1 | Theme aliases only Global, never Component | "Theme tokens hold their names across every mode, with each name pointing at a different Global value" / repo rule: never at a Component token | Color decisions flow one way: from Global, through Theme, into the component | [Theme tokens] | check |
+| T2 | One name across all modes; each mode points at a different Global token | "Theme tokens hold their names across every mode, with each name pointing at a different Global value" | Switch the mode and the element restyles, with no edits to the component | [Theme tokens] | prose: one name per token holds by construction; two modes may share a Global token when the looks agree |
+| T3 | Theme groups tokens by element | "The Theme group sets how UI elements such as surfaces, icons, text, borders, and component states look in each mode" | A button's colors sit together in `theme.button` | [Theme tokens] | prose |
 | T4 | Theme modes are color modes (light, dark, high-contrast) | "Theme: color modes (light, dark, high-contrast)." | A color scheme switch restyles the UI while every token name stays the same | [Token modes] | check |
-| T5 | A background reads a `surface` token, text color `text`, borders and outlines `border`, icon fill and stroke `icon` | "Four of these groups map to CSS properties: a background reads a surface token, text color reads a text token, borders and outlines read a border token, and icon fill and stroke read an icon token." | Each CSS property has one place to look for its token | [Theme tokens] | prose: `drift.py --fix` picks the token for a place by this table |
+| T5 | A background reads a `surface` token, text color `text`, borders and outlines `border`, icon fill and stroke `icon` | repo rule | Each CSS property has one place to look for its token | this file | prose: `drift.py --fix` picks the token for a place by this table |
 
 ## Component
 
 | # | Rule | Quote | Outcome | Section | Kind |
 |---|---|---|---|---|---|
-| C1 | Component tokens never hold colors | "Component tokens never hold colors." | A component's colors change with product modes, because they are Theme tokens | [Component tokens] | check |
-| C2 | Component tokens alias Global for structure (radius, size, motion, typography) | "component tokens link to the Global group for structural values like radius, size, motion, and typography" | Component sizes stay on the Global scale, so one Global change reaches every component that uses it | [Component tokens] | check |
+| C1 | Component tokens never hold colors | "Component tokens point at the Global group, but only for structural values such as size-unit, radius, border, font-size, etc." | A component's colors change with product modes, because they are Theme tokens | [Component tokens] | check |
+| C2 | Component tokens alias Global for structure (radius, size, motion, typography) | "Component tokens point at the Global group, but only for structural values such as size-unit, radius, border, font-size, etc." | Component sizes stay on the Global scale, so one Global change reaches every component that uses it | [Component tokens] | check |
 | C3 | Exception: a value that changes with visual mode may route through Theme | "a token that changes with visual mode can route through Theme first" | A structural value like font-weight can follow the color scheme without a second Component token | [Component tokens] | check (allowed, not rejected) |
-| C4 | One sub-folder per component (a Component name has at least three levels) | "Each component is a sub-folder inside the Component group" | A component's structural tokens sit in one place | [Component tokens] | check |
-| C5 | Component modes are size modes | "a size-specific mode as in the Component token group" / "(medium or small)" | Resizing a component means selecting a different mode | [Component tokens], [Token modes] | check |
-| C6 | Code reads a Component token for a structural value, never a length copied from one; a value kept as written is marked deliberate | "component tokens link to the Global group for structural values like radius, size, motion, and typography" / "the underlying value lives in exactly one place: a Global token" / "If a value must stay as written, e.g., a partner's logo color or a chart series, mark it as deliberate in the code." | Every radius, font size and spacing follows the next change; a hand-written copy keeps the old value in every size, brand and theme | [Component tokens], [Global tokens] | prose: a token tree can't show what code writes; `drift.py` lists a hand-written copy of a changed radius, font-size, line-height, padding or gap token; `--fix` writes `var()` of the token only where the element or rule it sits on is that token's own component, outside stylesheets and shorthands with several values, and lists every other copy, since 8px is common; it skips a line marked `drift-ok` |
+| C4 | One sub-folder per component (a Component name has at least three levels) | "Each component gets its own folder inside the Component group" | A component's structural tokens sit in one place | [Component tokens] | check |
+| C5 | Component modes are size modes | "Component: size variants (small, medium, large)." | Resizing a component means selecting a different mode | [Token modes] | check |
+| C6 | Code reads a Component token for a structural value, never a length copied from one; a value kept as written is marked deliberate | "Component tokens point at the Global group, but only for structural values such as size-unit, radius, border, font-size, etc." / "People and agents use tokens in place of hardcoded values like hex colors (#FFFFFF) and font sizes (16px) to style the interface" / repo rule: a value that must stay as written is marked as deliberate in the code | Every radius, font size and spacing follows the next change; a hand-written copy keeps the old value in every size, brand and theme | [Component tokens], [Article] | prose: a token tree can't show what code writes; `drift.py` lists a hand-written copy of a changed radius, font-size, line-height, padding or gap token; `--fix` writes `var()` of the token only where the element or rule it sits on is that token's own component, outside stylesheets and shorthands with several values, and lists every other copy, since 8px is common; it skips a line marked `drift-ok` |
 
 ## Modes
 
 | # | Rule | Quote | Outcome | Section | Kind |
 |---|---|---|---|---|---|
-| M1 | Modes switch per page or per component, and combine | "A mode can be switched for the whole page or for a single component. Modes also combine: a button can be small and belong to a sub-brand at the same time." | One button can be small and sub-branded at once, with no extra tokens | [Token modes] | check: a combined mode (`ocean-dark`). prose: switching per page or per component |
+| M1 | Modes switch per page or per component, and combine | "Each token group owns its own mode axis" / "Because each axis lives in its own group, token names never change with context." / repo rule: a mode switches for the whole page or for a single component, and modes combine: a button can be small and belong to a sub-brand at the same time | One button can be small and sub-branded at once, with no extra tokens | [Token modes] | check: a combined mode (`ocean-dark`). prose: switching per page or per component |
 
 ## Format
 
 | # | Rule | Quote | Outcome | Section | Kind |
 |---|---|---|---|---|---|
-| F1 | DTCG JSON (Format Module 2025.10) for tools, CSS variables for code | "DTCG JSON file for tools and CSS variables for code. Token files follow the DTCG Format Module 2025.10" | Tools that work with DTCG also read a GTC set | [FAQ] | check |
-| F2 | Figma collections map to the GTC groups, Figma modes to GTC modes | "Figma variable collections map to the three GTC groups, and Figma modes map to GTC modes" (a collection per Global subgroup or per component sits inside one group and holds) | A light/dark theme or a small/medium size is one variable with two values | [FAQ] | prose |
+| F1 | DTCG JSON (Format Module 2025.10) for tools, CSS variables for code | repo rule: token files follow the DTCG Format Module 2025.10 | Tools that work with DTCG also read a GTC set | reference.md | check |
+| F2 | Figma collections map to the GTC groups, Figma modes to GTC modes | repo rule (a collection per Global subgroup or per component sits inside one group and holds) | A light/dark theme or a small/medium size is one variable with two values | this file | prose |
 
 ## Interpretations
 
@@ -94,9 +94,10 @@ How `validate.py` reads a rule where the article gives examples, not a closed li
 
 A check in `validate.py` that reads no rule here is deleted, not kept. An empty root is an input error, not a rule check.
 
+[Article]: https://buninux.com/design-tokens
 [Component tokens]: https://buninux.com/design-tokens#component-tokens
-[FAQ]: https://buninux.com/design-tokens#faq
 [Global tokens]: https://buninux.com/design-tokens#global-tokens
+[Naming convention]: https://buninux.com/design-tokens#naming-convention
 [Taxonomy rules]: https://buninux.com/design-tokens#taxonomy-rules
 [Theme tokens]: https://buninux.com/design-tokens#theme-tokens
 [Token groups]: https://buninux.com/design-tokens#groups

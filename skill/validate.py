@@ -26,7 +26,7 @@ a look or context slot.
 Reads <root>/*/**/*.json plus a single-file root (tokens.json / *.tokens.json).
 Run: python3 validate.py [token-root] (defaults to the script's folder)
      python3 validate.py --selftest
-     python3 validate.py --article <file or URL>   (every rules.md quote still in the article?)"""
+     python3 validate.py --article <file or URL>   (every rules.md quote and section link still in the article?)"""
 import json, re, sys, pathlib
 
 def article_quotes(rules_text):
@@ -52,7 +52,9 @@ def article_text(html):
 
 def article_missing(rules_text, html):
     text = article_text(html)
-    return [f"{r}: quote not in the article: {q}" for r, q in article_quotes(rules_text) if q not in text]
+    ids = set(re.findall(r'\bid="([^"]+)"', html))
+    return [f"{r}: quote not in the article: {q}" for r, q in article_quotes(rules_text) if q not in text] \
+        + [f"[{label}]: no such section in the article: #{a}" for label, a in re.findall(r"^\[([^\]]+)\]: \S+#(\S+)", rules_text, re.M) if a not in ids]
 
 HERE = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else pathlib.Path(__file__).parent
 REF = re.compile(r"^\{([^}]+)\}$")
@@ -138,7 +140,7 @@ THEME_MODES = {"light", "dark", "high-contrast"}
 PLATFORM_MODES = {"ios", "android"}   # modes of Global, beside brands
 SIZE_MODES = {"2xsmall", "xsmall", "small", "medium", "large", "xlarge", "2xlarge"}
 GROUPS = ("global", "theme", "component")
-# in Global the Element slot is the token type's subgroup (the article: "the parameter type fills this slot")
+# in Global the Element slot is the token type's subgroup (rules.md GL1)
 GLOBAL_SUBGROUPS = {"color", "typography", "effects", "radius", "border", "size-unit", "motion", "z-index"}
 # Limit: a mode named by layout or screen can only be caught by a word list; the rule pass
 # (:audit `role-based names`) covers the names this list does not know
@@ -150,7 +152,7 @@ STATES = {"default", "hover", "active", "focus", "disabled", "pressed"}
 TYPE_WORDS = {"color", "typography", "text", "spacing", "size", "radius", "border", "surface", "icon", "shadow", "font"}
 LAYOUT_MODES = {"phone", "tablet", "mobile", "desktop", "expanded", "marketing", "dashboard"}
 # Global scales whose last level is the value itself (global.size-unit.12 = 12px); `12-8` = 12.8px, `-0-2` = -0.2
-# (the article: a size is named by its value; only what can't be — a colour, a shadow, a curve — takes a step or role)
+# (rules.md GL6: a size is named by its value; only what can't be — a colour, a shadow, a curve — takes a step or role)
 FACTUAL = ("global.size-unit.", "global.radius.", "global.border.", "global.typography.font-size.", "global.color.opacity.",
            "global.typography.line-height.", "global.typography.letter-spacing.", "global.typography.font-weight.",
            "global.motion.duration.")
@@ -372,10 +374,16 @@ def selftest():
         need = set(re.findall(r"^\| (\w+\d) \|.*\| check[^|]*\|\s*$", rules.read_text(), re.M))
         assert need <= tested, f"check rules with no fixture: {sorted(need - tested)}"
         qs = article_quotes(rules.read_text())
-        assert len({r for r, _ in qs}) >= 30, "rules.md quotes not parsed"
-        page = "<p>" + "</p><p>".join(q for _, q in qs) + "</p><script>x</script>"
+        rows = [l.split("|") for l in rules.read_text().splitlines() if re.match(r"\| \w+\d \|", l) and l.count("|") == 7]
+        assert len(rows) >= 30, "rules.md rows not parsed"
+        bare = [c[1].strip() for c in rows if c[1].strip() not in {r for r, _ in qs} and not c[3].strip().startswith("repo rule")]
+        assert not bare, f"rules with neither an article quote nor the `repo rule` mark: {bare}"
+        links = dict(re.findall(r"^\[([^\]]+)\]: \S+?(?:#(\S+))?$", rules.read_text(), re.M))
+        assert not (lost := {x for c in rows for x in re.findall(r"\[([^\]]+)\]", c[5])} - links.keys()), f"section links with no address: {lost}"
+        page = "".join(f'<i id="{a}"></i>' for a in links.values() if a) + "<p>" + "</p><p>".join(q for _, q in qs) + "</p><script>x</script>"
         assert article_missing(rules.read_text(), page) == []
         assert article_missing(rules.read_text(), page.replace(qs[0][1], ""))[0].startswith(qs[0][0] + ":")
+        assert article_missing(rules.read_text(), page.replace('id="modes"', "")) == ["[Token modes]: no such section in the article: #modes"]
     for want, data in bad.items():
         errs = check(data)[1]
         assert any(want in e for e in errs), (want, errs)
@@ -405,6 +413,6 @@ if __name__ == "__main__":
         else:
             html = pathlib.Path(src).read_text()
         miss = article_missing(pathlib.Path(__file__).with_name("rules.md").read_text(), html)
-        print("\n".join(miss) or "article OK: every rules.md quote is in the article")
+        print("\n".join(miss) or "article OK: every rules.md quote and section link is in the article")
         sys.exit(1 if miss else 0)
     main()
