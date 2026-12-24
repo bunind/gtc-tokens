@@ -6,8 +6,8 @@ alias), a reference cycle (a token must never resolve back to itself, directly o
 through a chain), a color token under component (looks live in theme), a non-factual
 scale key (global.size-unit.12 must be 12px), theme and size modes mixed in one token,
 a $value that doesn't mirror the default mode (light / medium), a global token carrying
-a theme or size mode (a mode on a global token is a brand; $value is the default brand),
-a brand or combined mode (ocean-dark) on a theme/component token, a $type that is not a DTCG
+a theme or size mode (a mode on a global token is a brand or a platform; $value is the default),
+brand and platform modes mixed in one global token, a brand, platform or combined mode (ocean-dark) on a theme/component token, a $type that is not a DTCG
 type (spacing), a component token outside a component folder (component.radius), a top-level group other than global /
 theme / component, a theme token aliasing a component token, a component token whose alias
 chain ends in a colour (whatever $type it declares), a State (hover, disabled) that is not the last level, an Element named by
@@ -134,7 +134,8 @@ def walk(node, path, tokens, raws, nodes, typ=None):
             if k.startswith("$"): continue
             walk(v, path + [k], tokens, raws, nodes, typ)
 
-THEME_MODES = {"light", "dark", "high-contrast", "ios", "android"}
+THEME_MODES = {"light", "dark", "high-contrast"}
+PLATFORM_MODES = {"ios", "android"}   # modes of Global, beside brands
 SIZE_MODES = {"2xsmall", "xsmall", "small", "medium", "large", "xlarge", "2xlarge"}
 GROUPS = ("global", "theme", "component")
 # in Global the Element slot is the token type's subgroup (the article: "the parameter type fills this slot")
@@ -199,7 +200,7 @@ def check(data):
                 errors.append(f"raw value in theme/component (forbidden): {name} = {json.dumps(v)}")
 
     # GTC model rules the merged tree can answer mechanically
-    brands = {m for n, nd in nodes.items() if n.startswith("global.") for m in nd.get("$extensions", {}).get(MODE, {})} - THEME_MODES - SIZE_MODES - LAYOUT_MODES
+    brands = {m for n, nd in nodes.items() if n.startswith("global.") for m in nd.get("$extensions", {}).get(MODE, {})} - THEME_MODES - SIZE_MODES - LAYOUT_MODES - PLATFORM_MODES
     def reaches_color(n, seen=()):
         return any(r in nodes and r not in seen and (nodes[r].get("$type") == "color" or reaches_color(r, seen + (n,)))
                    for r in tokens.get(n, []))
@@ -250,13 +251,20 @@ def check(data):
             errors.append(f"theme mode on a component token (route through Theme: {name} -> {{theme.{name.split('.', 1)[1]}}}): {name}")
         if name.startswith("theme.") and modes.keys() & SIZE_MODES:
             errors.append(f"size mode on a theme token (size modes live in Component): {name}")
-        # a mode on a global token is a brand; theme and size modes belong to theme.* / component.*
+        # a mode on a global token is a brand or a platform; theme and size modes belong to theme.* / component.*
         if name.startswith("global.") and modes.keys() & (THEME_MODES | SIZE_MODES):
-            errors.append(f"theme/size mode on a global token (global modes are brands): {name} [{', '.join(modes)}]")
+            errors.append(f"theme/size mode on a global token (global modes are brands and platforms): {name} [{', '.join(modes)}]")
+        if name.startswith("global.") and modes.keys() & PLATFORM_MODES and modes.keys() & brands:
+            errors.append(f"brand and platform modes mixed in one token (one of the two would win): {name} [{', '.join(modes)}]")
+        for m in modes:
+            if "-" in m and set(m.split("-")) & PLATFORM_MODES:
+                errors.append(f"combined mode (platform is its own switch): {name} [{m}]")
         if not name.startswith("global."):
-            # brand, theme and size are independent switches: never a brand on Theme/Component, never a combined mode
+            # brand, platform, theme and size are independent switches: never a brand or platform on Theme/Component, never a combined mode
             for m in modes:
-                if m in brands:
+                if m in PLATFORM_MODES:
+                    errors.append(f"platform mode on a {name.split('.')[0]} token (a platform is a mode of Global: set it on the Global token this one aliases): {name} [{m}]")
+                elif m in brands:
                     errors.append(f"brand mode on a {name.split('.')[0]} token (a brand is a mode of Global): {name} [{m}]")
                 elif "-" in m and set(m.split("-")) & {"light", "dark"}:
                     errors.append(f"combined mode (brand, theme and size never multiply): {name} [{m}]")
@@ -338,6 +346,11 @@ def selftest():
         "theme/size mode on a global token": {"global": {**g, "radius": {"8": al("dimension", {"value": 8, "unit": "px"}, {"dark": {"value": 8, "unit": "px"}})}}},
         "brand mode on a theme token": {"global": {**g, "radius": {"8": al("dimension", {"value": 8, "unit": "px"}, {"ocean": {"value": 8, "unit": "px"}})}},
                                         "theme": {"a": al("color", "{global.color.base.1}", {"ocean": "{global.color.base.1}"})}},
+        "platform mode on a theme token": {"global": g, "theme": {"a": al("color", "{global.color.base.1}", {"ios": "{global.color.base.1}"})}},
+        "platform mode on a component token": {"global": g, "component": {"b": {"r": al("dimension", "{global.radius.8}", {"android": "{global.radius.8}"})}}},
+        "brand and platform modes mixed": {"global": {**g, "typography": {"font-family": {"sans": al("fontFamily", "Inter", {"ocean": "Sora", "ios": "SF Pro"})}}}},
+        "combined mode (platform": {"global": {**g, "typography": {"font-family": {"sans": al("fontFamily", "Inter", {"ocean-ios": "SF Pro"})}}}},
+        "scale key not factual: global.radius.8": {"global": {**g, "radius": {"8": al("dimension", {"value": 8, "unit": "px"}, {"ios": {"value": 10, "unit": "px"}})}}},
         "not a DTCG type": {"global": {**g, "size-unit": {"8": al("spacing", {"value": 8, "unit": "px"})}}},
         "outside a component folder": {"global": g, "component": {"radius": al("dimension", "{global.radius.8}")}},
         "combined mode": {"global": g, "theme": {"a": al("color", "{global.color.base.1}", {"light": "{global.color.base.1}", "ocean-dark": "{global.color.base.1}"})}},
@@ -348,7 +361,8 @@ def selftest():
               "not a token-type subgroup": "GL1", "not a DTCG type": "GL2", "raw value in theme/component": "GL5",
               "global aliases out": "GL5", "names a value": "GL6", "scale key not factual": "GL6", "not factual": "GL6",
               "theme/size mode on a global token": "GL7", "theme aliases component": "T1", "theme aliases theme": "T1",
-              "size mode on a theme token": "T4", "brand mode on a theme token": "T4", "resolves to a colour": "C1",
+              "size mode on a theme token": "T4", "brand mode on a theme token": "T4", "platform mode on a theme token": "T4",
+              "platform mode on a component token": "C5", "brand and platform modes mixed": "GL7", "resolves to a colour": "C1",
               "component aliases component": "C2", "outside a component folder": "C4", "theme mode on a component token": "C5",
               "DTCG 2025.10": "F1", "draft-format modes": "F1", "combined mode": "M1",
               "hex and components disagree": "F1"}
@@ -367,7 +381,9 @@ def selftest():
         assert any(want in e for e in errs), (want, errs)
     ok = {"global": {**g, "typography": {"line-height": {"1-5": al("number", 1.5)}, "letter-spacing": {"-0-2": al("dimension", {"value": -0.2, "unit": "px"})},
                                          "font-weight": {"700": al("fontWeight", 700)}},
-                     "motion": {"duration": {"150": al("duration", {"value": 0.15, "unit": "s"})}}},
+                     "motion": {"duration": {"150": al("duration", {"value": 0.15, "unit": "s"})}},
+                     "effects": {"blur": {"1": al("dimension", {"value": 4, "unit": "px"}, {"ocean": {"value": 6, "unit": "px"}}),
+                                          "2": al("dimension", {"value": 8, "unit": "px"}, {"ios": {"value": 20, "unit": "px"}, "android": {"value": 8, "unit": "px"}})}}},
           "theme": {"a": al("color", "{global.color.base.1}"), "b": {"weight": al("fontWeight", "{global.typography.font-weight.700}",
                     {"light": "{global.typography.font-weight.700}", "dark": "{global.typography.font-weight.700}"})}},
           "component": {"b": {"radius": al("dimension", "{global.radius.8}"), "weight": al("fontWeight", "{theme.b.weight}")}}}

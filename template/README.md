@@ -2,7 +2,7 @@
 
 Design tokens in three groups. Each folder path is a token name (`theme/surface` holds `theme.surface.*`).
 
-- `global/`: raw values (colours, sizes, type). Aliases nothing. A brand is a mode on these values.
+- `global/`: raw values (colours, sizes, type). Aliases nothing. A brand or a platform (`ios`, `android`) is a mode on these values.
 - `theme/`: looks. Aliases Global, one value per theme mode (`light`, `dark`).
 - `component/`: structure. Aliases Global (or Theme), one value per size mode (`small`, `medium`, `large`).
 
@@ -26,9 +26,10 @@ python3 migrate.py . && python3 validate.py && python3 css.py
 
 ## Use a mode on a page
 
-A brand or a theme goes on `<html>` or on any one element.
+A brand, a platform or a theme goes on `<html>` or on any one element.
 
 - A brand: `data-brand="ocean"`
+- A platform, once a Global token has that mode: `data-platform="ios"` or `class="ios"`
 - A theme: `data-theme="dark"` or `class="dark"`
 - A size: `data-component="button"` and `data-size="small"` on the component's own element
 

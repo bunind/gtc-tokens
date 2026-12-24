@@ -67,7 +67,7 @@ Every file keeps the full name-path [`global.color…`, `theme.button…`] so al
 A mode is a property that tells a token which value to use in a given context. One token holds one value per mode; switch the mode and the element repaints/resizes.
 
 - **Theme** groups tokens by element [`theme.surface.*`, `theme.text.*`, `theme.button.*`]; a token keeps one name in every mode, each mode pointing it at a Global token.
-- **Theme modes:** `light`, `dark` [and others when needed: `high-contrast`, or a platform mode — `ios`, `android`]. A platform mode goes on its own tokens, never on one that also has `light` / `dark` values [`theme.text.font-family`: `ios → {global.typography.font-family.ios}`; a structural value routes through Theme: `component.button.min-height → {theme.button.min-height}`, `ios → {global.size-unit.44}`, `android → {global.size-unit.48}`], so platform and color scheme switch together: `<html class="ios dark">`. Light is the default: leave it unset, as a `data-theme="light"` inside a platform scope resets the platform tokens. A color that differs per platform *and* per scheme has no token: that would be a combined mode.
+- **Theme modes:** `light`, `dark` [and `high-contrast` when needed]. A platform is a mode of Global, not of Theme [see Platforms].
 - **Component modes:** size modes — `small`, `medium`, `large` [add `xsmall` / `2xlarge` only when a component needs them]. Mode values live under the `$extensions["com.buninux.mode"]` keys, each mapping to a factual global token [e.g. `small → {global.size-unit.16}`]. A mode word may also appear in a token name — `dark` in `theme.surface.dark.page` is an ordinary Classifier/Identifier for the level it precedes, same as `dark` naming a dark palette variant. Name and mode keys are independent; a mode word in the path is never wrong by itself.
 
 Modes are selected by **scope**: flip one component or the whole page at once. A single token can answer to more than one mode [e.g. a brand and a component size], activated independently: a Component token carries its size modes and picks up the brand through the Global step it aliases. One token never carries two kinds of mode keys of its own.
@@ -113,6 +113,11 @@ Each brand lives in its own file, `global/color/brand.<name>.json`, holding only
 
 In CSS a brand is one block of Global overrides [`[data-brand="ocean"] { --global-color-brand-3: #0e7490; }`]. Like every mode, it switches on the page root or on a single element: `css.py` declares the Theme and Component defaults again on each `[data-brand]` element so they pick up its Global values.
 
+**Platforms.** A platform mode [`ios`, `android`] is a mode of **Global** tokens too, never of Theme or Component. It lives in its own file, `global/<token-type>/platform.<name>.json` [`global/typography/platform.ios.json`: `"font-family": {"sans": {"$extensions": {"com.buninux.mode": {"ios": ["SF Pro", "sans-serif"]}}}}`]; `$value` stays the default for every other platform. Theme and Component keep aliasing the same Global token, so platform, color scheme and brand switch together: `<html class="ios dark" data-brand="ocean">`. In CSS a platform is one block of Global overrides [`[data-platform="ios"], .ios { … }`].
+
+- One Global token holds brand values or platform values, never both: one of the two would win. There is no combined mode [`ocean-ios`].
+- Only a token named by a role or a step can switch [a font family, a shadow, an easing curve, a color]. A token named by its value cannot: `global.size-unit.44` is 44px on every platform. Where platforms ask for different sizes [a 44px and a 48px touch target], use the larger step on both, or select a different size mode per platform.
+
 ## Alias direction
 
 - **Global** aliases nothing — the source of truth for raw values.
@@ -143,8 +148,9 @@ It also enforces the model rules it can see mechanically.
 **Modes**
 - no theme and size modes mixed in one token
 - no theme mode on a Component token [route it through Theme] and no size mode on a Theme token
-- no theme or size mode on a Global token [a Global mode is a brand]
-- no brand or combined mode [`ocean-dark`] on a Theme or Component token
+- no theme or size mode on a Global token [a Global mode is a brand or a platform]
+- no brand and platform modes mixed in one Global token
+- no brand, platform or combined mode [`ocean-dark`] on a Theme or Component token
 - no mode named after a layout or screen [`tablet`, `dashboard`]
 - `$value` mirroring the default mode [`light` / `medium`]
 
@@ -168,6 +174,7 @@ Run `python3 validate.py`.
 
 ```
 fixed raw value [hex, px, weight…]         → global/<token-type>/<token-type>.json
+varies by brand or platform                → global/<token-type>/brand.<name>.json or platform.<name>.json
 varies by light / dark, or a semantic look → theme/<component>/<component>.json
 varies by size, or per-component structure → component/<component>/<component>.json
 ```

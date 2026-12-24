@@ -107,11 +107,13 @@ def blocks(css):
 
 
 def colours(css):
-    """(brand, theme, token) -> (r, g, b, a), for every brand and theme block the file holds. '' is the default."""
+    """(brand, theme, token) -> (r, g, b, a), for every brand and theme block the file holds. '' is the default.
+    A platform block counts as one more brand: a Global token holds brand or platform values, never both, so no colour
+    exists only where the two meet."""
     base, brands, themes = {}, {}, {}
     for sel, body in blocks(css)[0]:
         d = dict(re.findall(r"(--[\w-]+)\s*:\s*([^;{}]+?)\s*(?:;|$)", body))
-        brand, theme = re.search(r'\[data-brand="([\w-]+)"\]', sel), re.search(r'\[data-theme="([\w-]+)"\]', sel)
+        brand, theme = re.match(r'\[data-(?:brand|platform)="([\w-]+)"\]', sel), re.search(r'\[data-theme="([\w-]+)"\]', sel)
         if ":root" in sel: base.update(d)
         elif "data-component" in sel: continue   # sizes: lengths, not colours
         elif brand: brands.setdefault(brand[1], {}).update(d)
@@ -293,7 +295,8 @@ def px(text):
 
 
 def lengths(css):
-    """(scope, token) -> px, for :root ('') and every other top-level block (a size mode, a brand), var() followed."""
+    """(scope, token) -> px, for :root ('') and every other top-level block (a size mode, a brand), var() followed.
+    A scope is the block's first selector: the rest of a theme block's list grows when the set gets a platform."""
     blocks_, base = blocks(css)[0], {}
     for sel, body in blocks_:
         if ":root" in sel: base.update(re.findall(r"(--[\w-]+)\s*:\s*([^;{}]+?)\s*(?:;|$)", body))
@@ -306,7 +309,7 @@ def lengths(css):
                 m = re.fullmatch(r"var\((--[\w-]+)\)", v)
                 if not m: break
                 v = env.get(m[1], "")
-            if family(name) and px(v) is not None: out["" if sel == ":root" else sel, name] = px(v)
+            if family(name) and px(v) is not None: out["" if sel == ":root" else sel.split(",")[0], name] = px(v)
     return out
 
 
@@ -584,6 +587,11 @@ def selftest():
         (d / "src/d.css").unlink()
         forest = tok + '[data-brand="forest"] { --global-color-brand-3: #15803d; }\n'   # a new brand: a copy of the default it replaces does not follow it
         assert set(stale(forest, tok)[0]) == {(142, 144, 245, 255), (14, 165, 233, 255)}
+        plat = tok.replace(':root, [data-brand],', ':root, [data-brand], [data-platform="ios"], .ios,').replace(".dark [data-brand] {", '.dark [data-brand], [data-theme="dark"] [data-platform="ios"], .dark [data-platform="ios"], [data-theme="dark"] .ios, .dark .ios {')
+        assert colours(plat) == colours(tok), "platform selectors alone change no colour"
+        plat += '[data-platform="ios"], .ios { --global-color-base-9: #1c1c1e; }\n'
+        assert colours(plat)["ios", "dark", "--theme-surface-page"] == colours(plat)["ios", "", "--theme-text-default"] == (28, 28, 30, 255) and colours(plat)["ocean", "dark", "--theme-surface-page"] == (38, 38, 38, 255)
+        assert set(stale(plat, tok)[0]) | set(stale(plat, tok)[1]) >= {(38, 38, 38, 255)}, "a new platform is compared with the default it replaces"
         role = tok.replace("--theme-text-default: var(--global-color-base-9); }", "--theme-text-default: var(--global-color-base-9); --theme-card-description: var(--global-color-base-9); }")
         assert stale(role, tok) == ({}, {(38, 38, 38, 255): {"--theme-card-description"}}), "a new token: copies of its colour may stand for it"
         dark = tok.replace("--theme-surface-page: var(--global-color-base-9);", "--theme-surface-page: var(--global-color-brand-3);")   # one theme repointed

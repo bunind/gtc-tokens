@@ -4,11 +4,12 @@
 Every token becomes a CSS variable named by its path (theme.button.surface → --theme-button-surface);
 an alias becomes var(). Defaults go in :root. Modes become override blocks:
   a mode on a Global token is a brand      → [data-brand="ocean"]
+  a platform mode on a Global token        → [data-platform="ios"], .ios
   a theme mode (dark, high-contrast …)     → [data-theme="dark"], .dark
   a size mode on a Component token         → [data-component="button"][data-size="small"]
 Every mode switches on the page root or on any one element. A var() is computed where it is declared,
-so Theme / Component defaults are declared again on every [data-brand] element (they pick up its Global
-overrides) and theme blocks reach a [data-brand] inside them.
+so Theme / Component defaults are declared again on every [data-brand] and platform element (they pick up its
+Global overrides) and theme blocks reach one inside them. A set with no platform mode gets no platform selector.
 Limit: a [data-brand] inside a light subtree inside a dark one reads dark; add per-depth selectors if that nesting matters.
 
 Run: python3 css.py [token-root] [out.css]   (defaults: this script's folder, <root>/tokens.css)
@@ -19,6 +20,19 @@ REF = re.compile(r"^\{([^}]+)\}$")
 MODE = "com.buninux.mode"   # $extensions key holding per-mode values
 SIZE_MODES = {"2xsmall", "xsmall", "small", "medium", "large", "xlarge", "2xlarge"}
 DEFAULT_MODES = {"light", "medium"}
+PLATFORM_MODES = ("ios", "android")
+
+def platform_sel(m): return f'[data-platform="{m}"], .{m}'
+
+def switches(platforms):
+    """The selectors of every element that overrides Global values: a brand, and each platform the set uses."""
+    return ["[data-brand]"] + [s for m in sorted(platforms) for s in platform_sel(m).split(", ")]
+
+def defaults_sel(platforms): return ", ".join([":root", *switches(platforms), '[data-theme="light"]'])
+
+def theme_sel(m, platforms):
+    own = [f'[data-theme="{m}"]', f".{m}"]
+    return ", ".join(own + [f"{o} {s}" for s in switches(platforms) for o in own])
 
 def load(root):
     merged = {}
@@ -75,6 +89,8 @@ def header(data):
     every = dict(t for k, v in data.items() for t in tokens(v, (k,)))
     brands = sorted({m for p, n in every.items() if p.startswith("global.")
                      for m in n.get("$extensions", {}).get(MODE, {})} - DEFAULT_MODES)
+    platforms = [b for b in brands if b in PLATFORM_MODES]
+    brands = [b for b in brands if b not in PLATFORM_MODES]
     reads, modes = {}, set()   # global colour token -> theme modes it is read in (None = every mode)
     for p, n in every.items():
         if not p.startswith("theme."): continue
@@ -106,6 +122,7 @@ def header(data):
             "   Lengths: a hand-written copy of a changed radius, font size, line height, padding or gap on its own component's element is written as var() of the token by the rebuild; any other copy is listed with its line. Fix those lines; then `python3 drift.py` lists what is left without a rebuild.",
             '   Colours: write "#rrggbb"; the rebuild fills in components.',
             f"   Brands (modes on global.*): {', '.join(brands) or 'none yet'}.",
+            *([f"   Platforms (modes on global.*): {', '.join(platforms)}. Edit them in global/<type>/platform.<name>.json."] if platforms else []),
             f"   Colour steps Theme reads: {read}.",
             "   Retone for everyone: edit those steps' $value. For one brand: set them in global/color/brand.<name>.json.",
             "   Theme points at Global steps, not colours: a Theme edit applies to every brand; no brand file changes.",
@@ -114,23 +131,25 @@ def header(data):
 def emit(root, warn=lambda m: print("warning: " + m, file=sys.stderr)):
     data = load(root)
     globaldecls, rootdecls, blocks = {}, {}, {}
+    platforms = {m for p, n in tokens(data.get("global", {})) for m in n.get("$extensions", {}).get(MODE, {}) if m in PLATFORM_MODES}
     for path, n in (t for k, v in data.items() for t in tokens(v, (k,))):
         t, name = n.get("$type", ""), var(path)
         group, element = path.split(".")[0], path.split(".")[1] if "." in path else ""
         (globaldecls if group == "global" else rootdecls)[name] = render(t, n["$value"], warn, path)
         for mode, mv in n.get("$extensions", {}).get(MODE, {}).items():
             if mode in DEFAULT_MODES or mv == n["$value"]: continue
-            if group == "global": sel, order = f'[data-brand="{mode}"]', 1
+            if group == "global" and mode in PLATFORM_MODES: sel, order = platform_sel(mode), 1
+            elif group == "global": sel, order = f'[data-brand="{mode}"]', 1
             elif mode in SIZE_MODES: sel, order = f'[data-component="{element}"][data-size="{mode}"]', 3
-            else: sel, order = f'[data-theme="{mode}"], .{mode}, [data-theme="{mode}"] [data-brand], .{mode} [data-brand]', 2
+            else: sel, order = theme_sel(mode, platforms), 2
             blocks.setdefault((order, sel), {})[name] = render(t, mv, warn, f"{path}@{mode}")
     out = header(data) + [""]
-    defaults = [((0, ":root"), globaldecls), ((0, ':root, [data-brand], [data-theme="light"]'), rootdecls)]
+    defaults = [((0, ":root"), globaldecls), ((0, defaults_sel(platforms)), rootdecls)]
     for sel, decls in defaults + sorted(blocks.items()):
         out += [f"{sel[1]} {{"] + [f"  {k}: {v};" for k, v in sorted(decls.items())] + ["}", ""]
     themes = sorted({k[1].split('"')[1] for k in blocks if k[0] == 2})
     if themes and "--theme-text-default" in rootdecls:   # an element that switches theme or brand sets its own text colour: inherited text was resolved by its parent
-        out += [':where([data-brand], [data-theme="light"], ' + ", ".join(f'[data-theme="{m}"], .{m}' for m in themes) + ") {", "  color: var(--theme-text-default);", "}", ""]   # :where(): no specificity, a component's own colour still wins; no .light: no block declares it
+        out += [":where(" + ", ".join(switches(platforms)) + ', [data-theme="light"], ' + ", ".join(f'[data-theme="{m}"], .{m}' for m in themes) + ") {", "  color: var(--theme-text-default);", "}", ""]   # :where(): no specificity, a component's own colour still wins; no .light: no block declares it
     return "\n".join(out)
 
 def selftest():
@@ -141,6 +160,8 @@ def selftest():
         for g in ("global", "theme", "component"): shutil.copytree(here / "template" / g if (here / "template").exists() else here / g, root / g)
         warns = []
         css = emit(root, warns.append)
+        (root / "global/typography/platform.ios.json").write_text(json.dumps({"global": {"typography": {"font-family": {"sans": {"$extensions": {MODE: {"ios": ["SF Pro", "sans-serif"]}}}}}}}))
+        ios = emit(root, warns.append)
     assert not warns, warns
     assert "Brands (modes on global.*): ocean." in css and "brand: 2 [dark], 3 [light]" in css and "base: 0, 3, 6, 9–10 [light, dark], 1–2, 4 [light]" in css, css.split("*/")[0]
     assert '--theme-surface-page: var(--global-color-base-1);' in css, "theme default not in :root"
@@ -149,6 +170,11 @@ def selftest():
     assert '\n[data-brand="ocean"] {\n  --global-color-brand-2: #22d3ee;\n  --global-color-brand-3: #0e7490;\n}' in css, "brand block (brand file)"
     assert '[data-component="button"][data-size="small"] {' in css, "size block"
     assert ':where([data-brand], [data-theme="light"], [data-theme="dark"], .dark) {\n  color: var(--theme-text-default);\n}' in css, "a theme on one element sets its own text colour"
+    assert "platform" not in css.lower() and ".ios" not in css, "no platform mode, no platform selector"
+    assert '\n[data-platform="ios"], .ios {\n  --global-typography-font-family-sans: "SF Pro", sans-serif;\n}' in ios and '[data-brand="ios"]' not in ios, "platform block"
+    assert ':root, [data-brand], [data-platform="ios"], .ios, [data-theme="light"] {\n' in ios, "defaults redeclared per platform"
+    assert '[data-theme="dark"], .dark, [data-theme="dark"] [data-brand], .dark [data-brand], [data-theme="dark"] [data-platform="ios"], .dark [data-platform="ios"], [data-theme="dark"] .ios, .dark .ios {' in ios, "dark reaches a platform inside it"
+    assert "Brands (modes on global.*): ocean." in ios and "Platforms (modes on global.*): ios." in ios, "header"
     assert 'cubic-bezier(0, 0, 1, 1)' in css and '0px 1px 2px 0px #0000001a' in css, "composite values"
     print("selftest OK")
 

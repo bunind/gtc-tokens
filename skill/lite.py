@@ -20,6 +20,8 @@ sys.argv = _argv
 MARKER = "/* GTC lite. This file is the source"
 HEADER = MARKER + """: edit it by hand, nothing is generated.
    global: raw values. A brand is a [data-brand="<name>"] block that overrides Global colour steps.
+   A platform (ios, android) is a [data-platform="ios"], .ios block that overrides Global values such as a font family.
+   Name the platform in the defaults and theme selectors too: `lite.py` prints the exact ones.
    theme: looks. Each token points at a Global step with var(), once per theme block.
    component: structure. Each token points at a Global step, one block per component and size.
    Raw values live in Global only. Write colours as #rrggbb. Add a Global step before a token that needs one.
@@ -30,7 +32,6 @@ HEADER = MARKER + """: edit it by hand, nothing is generated.
    data-component="button" data-size="small" on the component's own element.
    Check after an edit: /gtc-tokens audit
    `python3 drift.py` lists the places in your code that write a changed token's colour by hand. The change does not reach them until you fix them. */"""
-DEFAULTS = ':root, [data-brand], [data-theme="light"]'
 VAR = re.compile(r"var\((--[\w-]+)\)")
 LENGTH = r"-?[\d.]+(?:px|rem)"
 SHADOW = re.compile(rf"(inset )?({LENGTH}|0) ({LENGTH}|0) ({LENGTH}|0) ({LENGTH}|0) (#[0-9a-fA-F]{{3,8}})")
@@ -102,28 +103,39 @@ def read(text):
     bl = blocks(text)
     comps = {m for s, _ in bl for m in re.findall(r'\[data-component="([\w-]+)"\]', s)}
     known = words() | {c for c in comps if "-" in c}
+    platforms = {m for m in css.PLATFORM_MODES if any(s == css.platform_sel(m) for s, _ in bl)}
+    defaults = css.defaults_sel(platforms)   # a platform the file uses is named in the defaults and theme selectors, as css.py writes them
     for sel, decls in bl:
         brand = re.fullmatch(r'\[data-brand="([\w-]+)"\]', sel)
-        theme = re.fullmatch(r'\[data-theme="([\w-]+)"\], \.\1, \[data-theme="\1"\] \[data-brand\], \.\1 \[data-brand\]', sel)
+        platform = re.fullmatch(r'\[data-platform="([\w-]+)"\], \.\1', sel) if sel in map(css.platform_sel, platforms) else None
+        theme = re.match(r'\[data-theme="([\w-]+)"\], ', sel)
+        want = css.theme_sel(theme[1], platforms) if theme else defaults if sel.startswith(":root,") else None
+        if want and sel != want:
+            errors.append(f"selector must be `{want}`: {sel}")
+            if theme is None: sel = defaults   # read its tokens all the same, so one wrong selector is one error
         size = re.fullmatch(r'\[data-component="([\w-]+)"\]\[data-size="([\w-]+)"\]', sel)
-        if re.fullmatch(r':where\(\[data-brand\], \[data-theme="light"\](, \[data-theme="[\w-]+"\], \.[\w-]+)*\)', sel): continue   # css.py's text colour for an element that switches theme: no token
-        if not (sel in (":root", DEFAULTS) or brand or theme or size):
-            errors.append(f"selector is not a GTC block (:root, the defaults block, a brand, a theme or a component size): {sel}")
+        if re.fullmatch(r':where\(\[data-brand\](, \[data-(theme|platform)="[\w-]+"\]|, \.[\w-]+)*\)', sel): continue   # css.py's text colour for an element that switches theme: no token
+        if not (sel in (":root", defaults) or brand or platform or theme or size):
+            errors.append(f"selector is not a GTC block (:root, the defaults block, a brand, a platform, a theme or a component size): {sel}")
             continue
         for name, v in decls:
             group = name[2:].split("-")[0]
             t, v = value(v, name, errors)
             node = raw.setdefault(name, [None, None, {}])
-            if sel in (":root", DEFAULTS):
+            if sel in (":root", defaults):
                 if (sel == ":root") != (group == "global"):
-                    errors.append(f"default in the wrong block (Global in :root, Theme and Component in `{DEFAULTS}`): {name}")
+                    errors.append(f"default in the wrong block (Global in :root, Theme and Component in `{defaults}`): {name}")
                 node[0], node[1] = t, v
                 continue
+            if brand and brand[1] in css.PLATFORM_MODES:
+                errors.append(f"platform written as a brand (use `{css.platform_sel(brand[1])}`): {name} [{brand[1]}]")
+            if platform and group != "global":
+                errors.append(f"platform block sets a {group} token (a platform overrides Global only): {name} [{platform[1]}]")
             if brand and group != "global":
                 errors.append(f"brand block sets a {group} token (a brand overrides Global only): {name} [{brand[1]}]")
             if size and not name.startswith(f"--component-{size[1]}-"):
                 errors.append(f"size block of {size[1]} sets another element's token: {name}")
-            node[2][(brand or theme or size)[size and 2 or 1]] = v
+            node[2][(brand or platform or theme or size)[size and 2 or 1]] = v
             node[0] = node[0] or t
     ref = lambda v: "{" + path(v, known) + "}" if isinstance(v, str) and v.startswith("--") else v
     def typ(name, seen=()):   # an alias takes the type of the token it points at
@@ -178,7 +190,7 @@ def new():
 
 
 def to_json(text, root):
-    """Write the tree under root in the template's layout: one file per folder, one file per brand."""
+    """Write the tree under root in the template's layout: one file per folder, one file per brand or platform."""
     tree, tokens, errors = check(text)
     if errors: return errors
     flat = dict(t for k, v in tree.items() for t in css.tokens(v, (k,)))
@@ -187,8 +199,8 @@ def to_json(text, root):
         g, sub = p.split(".")[:2]
         modes = node.get("$extensions", {}).get(validate.MODE, {})
         parts = [(f"{g}/{sub}/{sub}.json", {k: v for k, v in node.items() if g != "global" or k != "$extensions"})]
-        if g == "global":   # a brand file holds only that brand's values
-            parts += [(f"{g}/{sub}/brand.{m}.json", {"$extensions": {validate.MODE: {m: v}}}) for m, v in modes.items()]
+        if g == "global":   # a brand or platform file holds only that mode's values
+            parts += [(f"{g}/{sub}/{'platform' if m in css.PLATFORM_MODES else 'brand'}.{m}.json", {"$extensions": {validate.MODE: {m: v}}}) for m, v in modes.items()]
         for f, n in parts:
             at = files.setdefault(f, {})
             for k in p.split(".")[:-1]: at = at.setdefault(k, {})
@@ -227,6 +239,16 @@ def selftest():
     bad(lite.replace("--theme-surface-page: var(--global-color-base-1)", "--theme-surface-page: #f5f5f5"), "raw value in theme/component")
     bad(lite.replace("--component-button-radius: var(--global-radius-8)", "--component-button-radius: var(--global-color-base-1)"), "looks live in theme")
     bad(lite.replace('[data-brand="ocean"] {', '[data-brand="ocean"] {\n  --theme-surface-page: var(--global-color-base-2);'), "a brand overrides Global only")
+    ios = (lite.replace("[data-theme=\"light\"] {", '[data-platform="ios"], .ios, [data-theme="light"] {').replace(css.theme_sel("dark", ()), css.theme_sel("dark", {"ios"}))
+           + '\n[data-platform="ios"], .ios {\n  --global-color-base-1: #f2f2f7;\n}\n')
+    tree, _, errors = check(ios)
+    assert not errors and tree["global"]["color"]["base"]["1"]["$extensions"][validate.MODE].keys() == {"ios"}, errors
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        assert not to_json(ios, d) and (d / "global/color/platform.ios.json").exists() and css.defaults_sel({"ios"}) in css.emit(d, lambda m: None), "a platform moves to JSON and back"
+    bad(lite + '\n[data-platform="ios"], .ios {\n  --global-color-base-1: #f2f2f7;\n}\n', "selector must be `:root, [data-brand], [data-platform")
+    bad(ios.replace("--global-color-base-1: #f2f2f7", "--theme-surface-page: var(--global-color-base-2)"), "a platform overrides Global only")
+    bad(lite.replace('[data-brand="ocean"]', '[data-brand="ios"]'), "platform written as a brand")
     bad(lite + ".card { --theme-card-surface: var(--global-color-base-0); }\n", "not a GTC block")
     bad(lite.replace("--theme-text-default: var(--global-color-base-10)", "--theme-text-default: var(--global-color-base-99)"), "dangling ref")
     bad(lite.replace("--global-radius-8: 8px", "--global-radius-8: 10px"), "scale key not factual")
