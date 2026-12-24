@@ -2,7 +2,7 @@
 
 GTC (Global, Theme, and Component) is a design token model that installs design token rules into your project, helping cut AI spend by more than half on common design tasks, such as color palette updates, component edits, and multi-brand management.
 
-With GTC agents find right token 4.1× more often, and land changes correctly on the first try with an 88% success rate, while costing at least 64% less than any other popular token systems tested, including Tailwind, shadcn, and Material Design.
+With GTC agents find right token 4.1× more often, and land changes correctly on the first try with an 86% success rate, while costing at least 64% less than any other popular token systems tested, including Tailwind, shadcn, and Material Design.
 
 [Read the Benchmark and Model Description](https://buninux.com/design-tokens)
 
@@ -83,7 +83,7 @@ In the lite setup, `:new` writes a single `tokens.css`, with no JSON or build in
 
 - **Token**: a named design value, like a color or size (`theme.button.primary.surface`).
 - **Alias**: a token that points at another token (`{global.color.brand.3}`).
-- **Mode**: one variant a token can switch to, like dark, a brand, or a size.
+- **Mode**: one variant a token can switch to, like dark, a brand, a platform, or a size.
 - **Global / Theme / Component**: the three groups: raw values, look per theme, and component structure.
 - **DTCG**: the [token file format](https://www.designtokens.org/tr/2025.10/format/) by the Design Tokens Community Group.
 
