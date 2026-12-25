@@ -222,15 +222,15 @@ Every name is a path of levels plus a value at the end. Each level narrows what 
 `Group . Element . Classifier . Identifier . State` → `value`
 
 ```
-   theme.button.primary.alpha.hover
+   theme.button.primary.base.hover
    ├── theme    Group       global / theme / component
    ├── button   Element     UI thing: button, input
    ├── primary  Classifier  variant: primary, danger
-   ├── alpha    Identifier  distinguishing tag
+   ├── base     Identifier  distinguishing tag
    └── hover    State       interaction: default, hover, active
 ```
 
-**A name has two parts.** The *name-path*: a dot-separated chain of levels that shows where the token belongs. The *value*: the final level, holding the actual reference used in code [a `{global.*}` alias or a raw value]. `global.color.base.1` is three levels [`global`, `color`, `base`] and the value `1`; in `component.button.font-size` the value is `font-size`, and it names the value type [spacing, color, font spec], so `component.input.spacing-gap` reads as group, element and value type; in `theme.input.surface` the value is `surface`. A complex token has no separate value: in `theme.button.primary.alpha.hover` the final State level `hover` already carries the alias. There is no fixed "property" slot before the value, and no level is added just to hold one.
+**A name has two parts.** The *name-path*: a dot-separated chain of levels that shows where the token belongs. The *value*: the final level, holding the actual reference used in code [a `{global.*}` alias or a raw value]. `global.color.base.1` is three levels [`global`, `color`, `base`] and the value `1`; in `component.button.font-size` the value is `font-size`, and it names the value type [spacing, color, font spec], so `component.input.spacing-gap` reads as group, element and value type; in `theme.input.surface` the value is `surface`. A complex token has no separate value: in `theme.button.primary.base.hover` the final State level `hover` already carries the alias. There is no fixed "property" slot before the value, and no level is added just to hold one.
 
 Separators follow one rule: **a dot separates levels, a hyphen joins words inside one level** [`size-unit`, `font-size`, `spacing-gap` are single levels; `surface.page`, `base.1`, `font-size.16` are level boundaries — never `surface-page` or `base-1`].
 
