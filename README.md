@@ -26,7 +26,7 @@ Example prompts:
 If you plan to tailor the skill to your particular case or system, use a symlink instead:
 
 ```bash
-ln -s "$PWD/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
+ln -s "$(pwd)/gtc-tokens/skill" ~/.claude/skills/gtc-tokens
 ```
 
 ## Importing from code
