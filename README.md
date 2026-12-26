@@ -1,6 +1,6 @@
 # GTC Design Tokens
 
-GTC (Global, Theme, and Component) is a design token model that installs design token rules into your project, helping cut AI spend by more than half on common design tasks, such as color palette updates, component edits, and multi-brand management.
+GTC (Global, Theme, and Component) is a design token model that installs design token rules into your project and cuts AI spend in half on common design tasks, such as color palette updates, component edits, and multi-brand management.
 
 With GTC agents find right token 4.1× more often, and land changes correctly on the first try with an 86% success rate, while costing at least 64% less than any other popular token systems tested, including Tailwind, shadcn, and Material Design.
 
