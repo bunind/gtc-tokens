@@ -1,0 +1,17 @@
+{
+  "name": "gtc-tokens",
+  "displayName": "GTC Design Tokens",
+  "version": "2.4.0",
+  "description": "Audit, create, sync, and import design tokens built on the GTC (Global, Theme, Component) model, or start a new token set from a template.",
+  "author": {
+    "name": "Dmitrii Bunin",
+    "url": "https://buninux.com"
+  },
+  "homepage": "https://buninux.com/design-tokens",
+  "repository": "https://github.com/bunind/gtc-tokens",
+  "license": "MIT",
+  "keywords": ["design-tokens", "design-system", "css-variables", "tailwind", "shadcn", "dtcg", "figma"],
+  "documentationUrl": "https://buninux.com/design-tokens",
+  "supportUrl": "https://github.com/bunind/gtc-tokens/issues",
+  "skills": ["./skill"]
+}

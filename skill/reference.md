@@ -1,6 +1,6 @@
 # GTC Tokens — Starter Template
 
-> **Source of truth:** [buninux.com/design-tokens/rules.md](https://buninux.com/design-tokens/rules.md) — the full set of numbered GTC rules. [The article](https://buninux.com/design-tokens) explains the model.
+> Background for people: [the article](https://buninux.com/design-tokens) explains the model, and the numbered rules are [published there too](https://buninux.com/design-tokens/rules.md). Agents work from this file and don't need to fetch either.
 
 A design system's token starter built on the **GTC model** [Global / Theme / Component]. This file (`REFERENCE.md` in a project) is written for AI agents: read it before adding, renaming, or wiring a token. To change a value only, the project's short `README.md` is enough.
 

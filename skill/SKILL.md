@@ -5,7 +5,7 @@ description: Audit, create, sync, import, or bootstrap GTC (Global/Theme/Compone
 
 # GTC Tokens
 
-Operate design token sets built on the GTC model. The rulebook is `reference.md` in this skill folder — **read it before doing anything**. The canonical rules are https://buninux.com/design-tokens/rules.md (the same file as `rules.md` here); consult https://buninux.com/design-tokens only for the explanation behind a rule. `rules.md` is the full rule set, numbered, each with its outcome. A rule quotes the article or is marked `repo rule`; both count the same. Checking the skill against the article means checking those rules only — a gap must break a numbered rule. `python3 validate.py --selftest` fails when a `check` rule has no test, and `python3 validate.py --article` fails when a rule's quote or section link is no longer in the article.
+Operate design token sets built on the GTC model. The rulebook is `reference.md` in this skill folder — **read it before doing anything**. `rules.md`, also in this folder, is the full rule set, numbered, each with its outcome. Work from these local files only; never fetch rules from the web. For the explanation behind a rule, point the user to https://buninux.com/design-tokens. A rule quotes the article or is marked `repo rule`; both count the same. Checking the skill against the article means checking those rules only — a gap must break a numbered rule. `python3 validate.py --selftest` fails when a `check` rule has no test, and `python3 validate.py --article` fails when a rule's quote or section link is no longer in the article.
 
 ## Startup (every invocation)
 
