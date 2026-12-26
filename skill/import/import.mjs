@@ -19,7 +19,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { execFileSync } from 'node:child_process'
 
 // ---------- cli ----------
 function arg(name, dflt) {
@@ -69,6 +68,7 @@ for (const r of reqs) {
 const postcss = dep('postcss')
 const twNode = dep('@tailwindcss/node')
 if (!postcss) die('no `postcss` resolvable from the target repo' + (DEPS_FROM ? ` or ${DEPS_FROM}` : '') + DEPS_HINT)
+if (!twNode) die('no `@tailwindcss/node` resolvable from the target repo' + (DEPS_FROM ? ` or ${DEPS_FROM}` : '') + DEPS_HINT)
 
 // scanClasses needs the classic compiler API (createSourceFile + forEachChild + the is* guards).
 // TypeScript 7 is the native port: its npm package exports only `version`, and the AST moved to
@@ -452,37 +452,20 @@ function scanClasses() {
 // compileCss + walkCss — Tailwind compile, then walk emitted rules
 // =========================================================================
 async function compileCss(candidates) {
-  if (twNode) {
-    let compiler
-    // An `@import` the entry makes of a package (`tw-animate-css`, a workspace CSS export)
-    // fails here with a resolver stack and no hint. Every error ends in a command.
-    try {
-      compiler = await twNode.compile(entryCss, { base: path.dirname(ENTRY), onDependency() {} })
-    } catch (e) {
-      const miss = /Can't resolve '([^']+)'/.exec(e.message)?.[1]
-      if (!miss) throw e
-      die(`the CSS entry imports \`${miss}\`, which is not installed in the target repo:\n\n`
-        + `         ${ENTRY}\n\n`
-        + `       Install the repo's own dependencies, then re-run:\n\n`
-        + `         cd ${REPO} && npm install`)
-    }
-    return compiler.build(candidates)
-  }
-  // Limit: fallback when @tailwindcss/node is absent — proxy entry next to the
-  // real one so relative @imports resolve, then npx the v4 CLI.
-  console.error('warning: no `@tailwindcss/node` resolvable — falling back to `npx @tailwindcss/cli@4` (network); pass --deps to avoid')
-  const dir = path.dirname(ENTRY)
-  const proxy = path.join(dir, '.gtc-import-entry.css')
-  const content = path.join(dir, '.gtc-import-candidates.txt')
-  fs.writeFileSync(content, candidates.join('\n'))
-  fs.writeFileSync(proxy, `@import "./${path.basename(ENTRY)}";\n@source "./${path.basename(content)}";\n`)
+  let compiler
+  // An `@import` the entry makes of a package (`tw-animate-css`, a workspace CSS export)
+  // fails here with a resolver stack and no hint. Every error ends in a command.
   try {
-    const out = path.join(dir, '.gtc-import-out.css')
-    execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['-y', '@tailwindcss/cli@4', '-i', proxy, '-o', out], { cwd: REPO, stdio: ['ignore', 'ignore', 'inherit'] })
-    const css = fs.readFileSync(out, 'utf8')
-    fs.unlinkSync(out)
-    return css
-  } finally { fs.unlinkSync(proxy); fs.unlinkSync(content) }
+    compiler = await twNode.compile(entryCss, { base: path.dirname(ENTRY), onDependency() {} })
+  } catch (e) {
+    const miss = /Can't resolve '([^']+)'/.exec(e.message)?.[1]
+    if (!miss) throw e
+    die(`the CSS entry imports \`${miss}\`, which is not installed in the target repo:\n\n`
+      + `         ${ENTRY}\n\n`
+      + `       Install the repo's own dependencies, then re-run:\n\n`
+      + `         cd ${REPO} && npm install`)
+  }
+  return compiler.build(candidates)
 }
 
 const STATE_MAP = [
