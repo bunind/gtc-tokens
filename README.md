@@ -15,7 +15,13 @@ git clone https://github.com/bunind/gtc-tokens.git
 cp -r gtc-tokens/skill ~/.claude/skills/gtc-tokens
 ```
 
-Then run `/gtc-tokens` in any [Claude Code](https://claude.com/claude-code) session.
+Then run `/gtc-tokens` in any [Claude Code](https://claude.com/claude-code) session. If you installed GTC as a plugin, the command is `/gtc-tokens:gtc-tokens`.
+
+Example prompts:
+
+- "Audit the design tokens in `~/Projects/my-app/tokens`."
+- "Add a card component to my GTC tokens."
+- "Import design tokens from my shadcn project at `~/Projects/my-app`."
 
 If you plan to tailor the skill to your particular case or system, use a symlink instead:
 
@@ -70,6 +76,13 @@ In the lite setup, `:new` writes a single `tokens.css`, with no JSON or build in
 - **`template/README.md`**: the short how-to: the three groups and how to change a value.
 - **`template/REFERENCE.md`**: agent guide and token reference.
 
+## What it runs
+
+- The skill runs its own Python and Node scripts on your machine. It has no server and collects no data.
+- `:import` uses the `typescript`, `postcss`, and `@tailwindcss/node` packages already in your project. If one is missing, it stops and shows how to install it.
+- Rebuilding `tokens.css` can also edit your code: when `drift.py` is next to the file, it replaces hand-written copies of a changed token's value with `var()` in markup and component files. Commit your work first.
+- Only the maintainer check `validate.py --article` uses the network. It reads the [GTC article](https://buninux.com/design-tokens).
+
 ## Skill commands
 
 - `:audit`: review the token set against the GTC model.
@@ -86,6 +99,10 @@ In the lite setup, `:new` writes a single `tokens.css`, with no JSON or build in
 - **Mode**: one variant a token can switch to, like dark, a brand, a platform, or a size.
 - **Global / Theme / Component**: the three groups: raw values, look per theme, and component structure.
 - **DTCG**: the [token file format](https://www.designtokens.org/tr/2025.10/format/) by the Design Tokens Community Group.
+
+## Support
+
+Read the [official GTC article](https://buninux.com/design-tokens) for the full model, or [open an issue](https://github.com/bunind/gtc-tokens/issues) for help.
 
 ## License
 
