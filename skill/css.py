@@ -143,6 +143,13 @@ def emit(root, warn=lambda m: print("warning: " + m, file=sys.stderr)):
             elif mode in SIZE_MODES: sel, order = f'[data-component="{element}"][data-size="{mode}"]', 3
             else: sel, order = theme_sel(mode, platforms), 2
             blocks.setdefault((order, sel), {})[name] = render(t, mv, warn, f"{path}@{mode}")
+    ramp = dict(tokens(data.get("global", {}).get("color", {}).get("brand", {})))   # a brand that sets some of its steps draws the default brand's colour in the others
+    used = {k for k in ramp if "{global.color.brand." + k + "}" in json.dumps({k: v for k, v in data.items() if k != "global"})}
+    has = {}
+    for k, n in ramp.items():
+        for m in n.get("$extensions", {}).get(MODE, {}): has.setdefault(m, set()).add(k)
+    for m, steps in has.items():
+        if m not in DEFAULT_MODES and m not in PLATFORM_MODES and used - steps: warn(f"brand {m} sets no value for global.color.brand.{', '.join(sorted(used - steps))}, which Theme or Component tokens read: it draws the default brand's colour there")
     out = header(data) + [""]
     defaults = [((0, ":root"), globaldecls), ((0, defaults_sel(platforms)), rootdecls)]
     for sel, decls in defaults + sorted(blocks.items()):
@@ -162,7 +169,10 @@ def selftest():
         css = emit(root, warns.append)
         (root / "global/typography/platform.ios.json").write_text(json.dumps({"global": {"typography": {"font-family": {"sans": {"$extensions": {MODE: {"ios": ["SF Pro", "sans-serif"]}}}}}}}))
         ios = emit(root, warns.append)
+        part = json.loads((root / "global/color/brand.ocean.json").read_text().replace('"ocean"', '"lake"')); part["global"]["color"]["brand"].pop("2")
+        (root / "global/color/brand.lake.json").write_text(json.dumps(part)); partial = []; emit(root, partial.append)
     assert not warns, warns
+    assert len(partial) == 1 and "brand lake sets no value for global.color.brand.2," in partial[0], f"a brand that leaves out a step Theme reads: {partial}"
     assert "Brands (modes on global.*): ocean." in css and "brand: 2 [dark], 3 [light]" in css and "base: 0, 3, 6, 9–10 [light, dark], 1–2, 4 [light]" in css, css.split("*/")[0]
     assert '--theme-surface-page: var(--global-color-base-1);' in css, "theme default not in :root"
     assert ':root, [data-brand], [data-theme="light"] {\n' in css, "theme/component defaults not redeclared per brand"

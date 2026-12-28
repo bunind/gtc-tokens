@@ -1,5 +1,5 @@
 """Self-test of skill/drift.py; template/drift.py is the same file. Usage: python3 tests/drift/check.py"""
-import sys
+import contextlib, io, sys, tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -9,7 +9,6 @@ from drift import *
 
 
 def selftest():
-    import contextlib, io, tempfile
     rgba = lambda s: colour(s) and colour(s)[0]
     assert [rgba(x) for x in ("#FFF", "#8E90F5", "rgb(142, 144, 245)", "rgb(142 144 245 / 50%)", "#8e90f5ff", "8px", "#12", "rgb(var(--x))", "hsl(none 0% 0%)")] == \
            [(255, 255, 255, 255), (142, 144, 245, 255), (142, 144, 245, 255), (142, 144, 245, 128), (142, 144, 245, 255), None, None, None, None]
@@ -30,7 +29,7 @@ def selftest():
         (d / "src").mkdir(); (d / "node_modules").mkdir(); (d / ".cache").mkdir(); (d / "empty").mkdir()
         (d / "package.json").write_text("{}")
         (d / "src/a.html").write_text('<a style="color: #8E90F5">x</a>\n<i style="color: #ff0000; width: 8px; background: #fff">y</i>\n<b style="color: #8e90f5">z</b> <!-- drift-ok -->\n')
-        (d / "src/b.tsx").write_text("const s = { color: 'rgb(14, 165, 233)', border: 'hsl(239 84% 76%)', className: 'bg-[#262626]' }\n")
+        (d / "src/b.tsx").write_text("const style = { color: 'rgb(14, 165, 233)', border: 'hsl(239 84% 76%)', className: 'bg-[#262626]' }\n")
         (d / "src/c.svg").write_text('<path fill="oklch(0.6953 0.1464 281.02)"/>\n')
         (d / "node_modules/c.css").write_text("a { color: #8e90f5 }\n"); (d / ".cache/c.css").write_text("a { color: #8e90f5 }\n")
         def run(**k):
@@ -43,7 +42,7 @@ def selftest():
         link = {"--global-color-brand-3", "--theme-text-link"}
         assert listed == {(142, 144, 245, 255): link, (14, 165, 233, 255): link} and not shared, (listed, shared)
         (d / "tokens.css").write_text(new)
-        hits = [(f.name, n, text) for f, n, text, _ in scan([d], listed, {(d / "tokens.css").resolve(), (d / "old.css").resolve()})[0]]
+        hits = [(f.name, n, text) for f, n, text, *_ in scan([d], listed, {(d / "tokens.css").resolve(), (d / "old.css").resolve()})[0]]
         assert hits == [("a.html", 1, "#8E90F5"), ("b.tsx", 1, "rgb(14, 165, 233)"), ("b.tsx", 1, "hsl(239 84% 76%)"), ("c.svg", 1, "oklch(0.6953 0.1464 281.02)")], hits
         assert run() == 1 and run(dirs=[d / "empty"]) == 2, "copies left: exit 1; nothing to search: exit 2"
         assert [reads(x) for x in ('<a style="width: 1px; color: ', "border: 1px solid ", 'class="p-2 bg-[', "{ borderColor: '", '<path fill="', "box-shadow: 0 0 2px ", 'class="')] == \
@@ -51,7 +50,7 @@ def selftest():
         (d / "src/d.css").write_text("a { color: #8e90f5 }\n")
         assert run(fixing=True) == 1, "a stylesheet and a place with no token for its property stay listed"
         assert (d / "src/a.html").read_text().splitlines()[0::2] == ['<a style="color: var(--theme-text-link)">x</a>', '<b style="color: #8e90f5">z</b> <!-- drift-ok -->']
-        assert (d / "src/b.tsx").read_text() == "const s = { color: 'var(--theme-text-link)', border: 'hsl(239 84% 76%)', className: 'bg-[#262626]' }\n", "no border token held it: left"
+        assert (d / "src/b.tsx").read_text() == "const style = { color: 'var(--theme-text-link)', border: 'hsl(239 84% 76%)', className: 'bg-[#262626]' }\n", "no border token held it: left"
         assert (d / "src/d.css").read_text() == "a { color: #8e90f5 }\n" and "oklch" in (d / "src/c.svg").read_text()
         (d / "src/d.css").unlink()
         forest = tok + '[data-brand="forest"] { --global-color-brand-3: #15803d; }\n'   # a new brand: a copy of the default it replaces does not follow it
@@ -181,7 +180,65 @@ def selftest():
         assert r == 3 and "1 on b.badge" in o and "1 on i.link" in o, "--fix wrote the old token in this run, on elements whose rule has moved off it: " + o
         go(assign=["#525252=--theme-text-link"], only=[".badge"]); t = (d / "pages/x.html").read_text()
         assert t.count("color: var(--theme-text-link)") == 1 and t.count("color: var(--theme-text-secondary)") == 7, t
+    writes_only_where_var_works()
     print("selftest ok")
+
+
+def writes_only_where_var_works():
+    """--fix writes var() where the value ends up in CSS. Every other place keeps its colour and is listed and marked."""
+    yes = {"a.tsx": '<b style={{ background: "@" }}>a</b>', "b.tsx": '<b className={on ? "bg-[@]" : ""}>a</b>', "c.vue": "<style>\n.x { background: @; }\n</style>",
+           "d.ts": "const A = styled.a`\n  background: @;\n`;", "e.tsx": 'const cardStyle = { background: "@" };', "f.tsx": 'const a: React.CSSProperties = { background: "@" };',
+           "g.vue": """<b :style="{ background: '@' }">a</b>""", "h.ts": 'const cls = "px-2 bg-[@]";', "i.ts": 'el.style.background = "@";', "j.tsx": '<A sx={{ "&:hover": { background: "@" } }} />',
+           "k.tsx": 'const styles = { a: { b: { background: "@" } } };', "l.html": '<input accept="image/*"><b style="background: @">a</b>', "m.html": '<a href="https://x.y/z" style="background: @">a</a>',
+           "n.tsx": 'function A() { const style = { background: "@" }; return <b style={style} />; }', "o.tsx": '<A on={() => a > b} {...rest} style={{ background: "@" }} />',
+           "r.ts": "const B = styled(A)<{ on: boolean; m: number }>`\n  ${(p) => p.on && css`margin: ${p.m}px;`}\n  background: @;\n`;", "p.ts": 'const a = css({ background: "@" });', "emailer/q.html": '<b style="background: @">a</b>'}
+    no = {"a.ts": 'const data = { backgroundColor: "@" };', "b.tsx": 'import { StyleSheet } from "react-native";\nconst styles = StyleSheet.create({ a: { backgroundColor: "@" } });',
+          "c.test.tsx": '<b style={{ background: "@" }}>a</b>', "d.ts": 'const swatches = [{ background: "@" }];', "e.tsx": '// const style = { background: "@" };', "f.html": '<!-- <b style="background: @">a</b> -->',
+          "n.html": '<link rel="mask-icon" color="@">', "o.tsx": 'import { ImageResponse } from "next/og";\nconst a = <b style={{ background: "@" }}>a</b>;', **{f"{n}/p.html": '<b style="background: @">a</b>' for n in ("test", "tests", "spec", "e2e", "cypress", "__mocks__", "src/tests/unit")}, "m.vue": "<style>\n/* .x { background: @; } */\n</style>",
+          "g.tsx": '<b>{/* <i style={{ background: "@" }} /> */}</b>', "emails/h.html": '<td style="background: @">a</td>', "i.html": '<!--[if mso]><p><![endif]--><td style="background: @">a</td>',
+          "j.tsx": '<Chart options={{ background: "@" }} style={{ width: 4 }} />', "k.tsx": 'function A() { const c = { background: "@" }; return <b style={c} />; }', "l.ts": 'new Chart(el, { style: 1, data: { background: "@" } });'}
+    for ok, files in ((True, yes), (False, no)):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t).resolve(); (d / "package.json").write_text("{}")
+            for n, x in files.items(): (d / n).parent.mkdir(parents=True, exist_ok=True); (d / n).write_text(x.replace("@", "#0ea5e9") + "\n")
+            (d / "x.json").write_text('{ "a": "#0ea5e9" }'); (d / "x.php").write_text('<b style="background: #0EA5E9">'); (d / "plain.md").write_text("#123456")
+            for n in ("global", "theme"): (d / "tokens" / n).mkdir(parents=True)
+            for n, x in (("export.json", '"$value": "#0ea5e9"'), ("tokens/README.md", "#0ea5e9"), ("tokens/global/color.json", "#0ea5e9")): (d / n).write_text(x)   # token files hold the colour by right
+            css = ":root {\n  --theme-button-surface: %s;\n}\n"
+            (d / "old.css").write_text(css % "#0ea5e9"); (d / "tokens.css").write_text(css % "#7c3aed")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out): r = main(d, [d], str(d / "old.css"), fixing=True)
+            o = out.getvalue()
+            for n, x in files.items(): assert ((d / n).read_text() == x.replace("@", "var(--theme-button-surface)" if ok else "#0ea5e9") + "\n"), f"{n} written: {not ok}: " + (d / n).read_text()
+            assert o.count("  var() may not work here") == (0 if ok else len(no)) and r == (3 if ok else 1), o
+            assert "2 more places in 2 files" in o and "x.php:1" in o and "plain.md" not in o and "0EA5E9" in (d / "x.php").read_text(), "a file type it does not read is named, never written: " + o
+    with tempfile.TemporaryDirectory() as t:   # a length and a moved rule keep to it too
+        d = Path(t).resolve(); (d / "package.json").write_text("{}"); (d / "emails").mkdir()
+        page = '<button class="badge" style="border-radius: 8px; color: #525252">a</button>\n'
+        tok = ":root {\n  --component-button-radius: %s;\n  --theme-text-secondary: #525252;\n  --theme-text-link: #0f766e;\n}\n"
+        for n in ("a.html", "emails/a.html"): (d / n).write_text(page)
+        (d / "tokens.css").write_text(tok % "8px"); (d / "app.css").write_text(".badge { color: var(--theme-text-secondary); }\n")
+        for a in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a"]): subprocess.run(["git", *a], cwd=d, check=True)
+        (d / "tokens.css").write_text(tok % "12px"); (d / "app.css").write_text(".badge { color: var(--theme-text-link); }\n")
+        with contextlib.redirect_stdout(io.StringIO()): main(d, [d], fixing=True); main(d, [d], assign=["#525252=--theme-text-link"], only=[".badge"])
+        assert (d / "a.html").read_text() == page.replace("8px", "var(--component-button-radius)").replace("#525252", "var(--theme-text-link)"), (d / "a.html").read_text()
+        assert (d / "emails/a.html").read_text() == page, (d / "emails/a.html").read_text()
+        def say(**kw):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out): main(d, [d], **kw)
+            return out.getvalue()
+        o = say(); assert "1 on button.badge (var() may not work here)" in o and "drift.py --as" not in o, "only an e-mail is left: marked, and no command that would write nothing: " + o
+        o = say(assign=["#525252=--theme-text-link"], only=[".badge"]); assert "in 0 places" in o and "Keep these edits" not in o and "drift.py --as" not in o, "a command that wrote nothing is not offered again: " + o
+        (d / "a.html").write_text(page); o = say(); assert "python3 drift.py --as '#525252=--theme-text-link' --on '.badge'" in o and "1 on button.badge (var() may not work here)" in o, "a page and an e-mail: a command for the page: " + o
+    with tempfile.TemporaryDirectory() as t:   # a colour that an unchanged token holds too
+        d = Path(t).resolve() / "test"; (d / "emails").mkdir(parents=True); (d / "package.json").write_text("{}"); mail = '<b style="color: #525252">a</b>\n'; (d / "emails/a.html").write_text(mail)
+        tok = ":root {\n  --theme-text-secondary: %s;\n  --theme-text-note: #525252;\n}\n"; (d / "old.css").write_text(tok % "#525252"); (d / "tokens.css").write_text(tok % "#404040")
+        def say():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out): main(d, [d], str(d / "old.css"))
+            return out.getvalue()
+        o = say(); assert "var() may not work here" in o and "drift.py --as" not in o and "drift.py --fix" not in o, o
+        (d / "a.html").write_text(mail); o = say(); assert "drift.py --as '#525252=<token>'" in o and o.count("var() may not work here") == 1, "a project folder called `test` is not a test folder: " + o
 
 
 if __name__ == "__main__":
