@@ -27,7 +27,7 @@ jobs:
       - name: lite file check
         run: python3 skill/lite.py --selftest
       - name: override check
-        run: python3 skill/drift.py --selftest
+        run: python3 tests/drift/check.py
       - uses: actions/setup-node@v4
         with:
           node-version: 20
