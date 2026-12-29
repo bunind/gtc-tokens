@@ -18,7 +18,7 @@ a colour in tokens.css, this lists every such place, so you see where the change
 - With no folder it searches the project: the nearest folder above this file with .git or package.json.
 - A line that holds `drift-ok` is skipped: the value is meant to stay as written.
 - Exit 0: nothing found. Exit 1: places listed. Exit 2: nothing could be compared or searched.
-  Exit 3: only colours that an unchanged token holds too, or copies a moved rule left behind (below), are left. Read
+  Exit 3: only colours that an unchanged token holds too, copies a moved rule left behind (below), or files of a type it does not read, are left. Read
   them and report them; then the run is done.
 
 - --fix writes var() of the token in place of a listed colour where the property it sits under leaves one token
@@ -26,6 +26,10 @@ a colour in tokens.css, this lists every such place, so you see where the change
   stroke an `icon` one. A token that held the colour in the default theme goes before one that held it only in
   another. Tokens that hold the same colours in every brand and theme count as one. It edits markup
   and component files, never a stylesheet or an .svg: a colour there may be a rule of its own, so it stays listed.
+  It writes only where the value ends up in CSS: a style, class, sx or css attribute, a Tailwind value, a <style> block,
+  a CSS template, an object declared as styles (const cardStyle = {...}). A chart's settings, stored data, a comment, a
+  test, an e-mail and a React Native file do not read var(): their places are listed and marked. --as keeps to this too.
+- Files of other types (.json, .md, .php, .erb, .twig and the like) that hold a changed colour are named, never written.
 - --as '#525252=--theme-text-description' (repeat it for more colours): where a listed colour may stand for several
   tokens, you name the one, a Theme or Component token. Every listed copy of that colour whose property reads that
   token's role (color for a text token, background for a surface one, and so on) gets var() of it. Other colours,
@@ -58,6 +62,7 @@ SKIP = {"node_modules", "dist", "build", "out", "coverage", "vendor"}   # and ev
 EXT = {".html", ".htm", ".css", ".scss", ".sass", ".less", ".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".astro", ".mdx", ".svg"}
 COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch)\([^()]*\)")
 SHEETS = {".css", ".scss", ".sass", ".less", ".svg"}   # --fix leaves these alone
+OTHER = {".mjs", ".cjs", ".mts", ".cts", ".json", ".md", ".php", ".erb", ".twig", ".hbs", ".liquid", ".ejs", ".njk", ".jinja", ".j2", ".cshtml", ".jsp", ".haml", ".slim", ".pug"}   # named when they hold a changed colour, never read by property or written
 READS = "hex, rgb(), hsl() and oklch() are read; colour names, color-mix(), lab() and lch() are not"
 
 
@@ -195,14 +200,86 @@ def chooser(now, before, moved):
     return pick
 
 
+# ---- where var() works ----
+COMMENT = re.compile(r"<!--.*?(?:-->|\Z)|(?<![^\s;{}(),>])/\*.*?(?:\*/|\Z)|(?<![^\s;{},)])//[^\n]*", re.S)
+NO_CSS = re.compile(r"""["'](?:react-native|react-konva|@react-pdf/|@react-three/|@react-email/|next/og|@vercel/og|satori)|<!--\[if [^\]]*mso|urn:schemas-microsoft-com|<mj-|<mjml""")
+MAIL = re.compile(r"e?mails?|e?mail[-_]templates?|(?:\w+_)?mailers?|newsletters?", re.I)
+TESTS = {"__tests__", "__mocks__", "test", "tests", "spec", "e2e", "cypress"}
+STYLED = {"style", "class", "classname", "sx", "css", "tw", "fill", "stroke", "color"}
+ATTRIBUTE = re.compile(r"""[\s/]*(?:([^\s=>"'{}/<]+)(\s*=\s*)?)?""")
+BRACES, UNQUOTED = re.compile(r"[{}]"), re.compile(r"[^\s>]*")
+TEMPLATE = re.compile(r"\b(?:css|keyframes|createGlobalStyle|styled[.(][^`;]*)(?:<[^`]*>)?\s*`[^`]*\Z")
+DECLARED = re.compile(r"\b(?:const|let|var)\s+(\w+)\s*(:[^=;]*)?=\s*\Z")
+
+
+def attribute(text, tag_end, at):
+    """The name of the attribute whose value holds `at`, in the start tag whose name ends at `tag_end`, or None."""
+    i = tag_end
+    while i < at:
+        m = ATTRIBUTE.match(text, i)
+        i, name = m.end(), m[1]
+        if name and not m[2]: continue   # an attribute with no value
+        first = text[i:i + 1]
+        if first in ("", ">", "<") or not name and first != "{": return None   # {...rest} is the one value with no name
+        if first in "\"'": end = text.find(first, i + 1)
+        elif first == "{":
+            depth, end = 0, -1
+            for b in BRACES.finditer(text, i):
+                depth += 1 if b[0] == "{" else -1
+                if not depth: end = b.start(); break
+        else: end = UNQUOTED.match(text, i).end()
+        if end < 0 or at <= end: return name
+        i = end + 1
+    return None
+
+
+def works(f, text):
+    """-> live(at): whether var() written at `at` in `f` reaches a browser's CSS. It does in a style, class, sx, css, fill,
+    stroke or color attribute, a Tailwind value (bg-[...]), a <style> block, a CSS template (styled.a`...`), an element's
+    .style and an object declared as styles. A colour in a chart's settings, stored data, a comment, a test, an e-mail
+    or a native app is read by something that does not know var(): it is listed, never written."""
+    here = f.resolve()
+    top = next((p for p in here.parents if (p / ".git").exists()), project(here.parent))
+    folders = here.relative_to(top).parts[:-1]   # not the project's own name: a checkout may be called `test`
+    if re.search(r"\.(?:test|spec|cy)\.", f.name) or TESTS & set(folders) or any(MAIL.fullmatch(p) for p in folders) or NO_CSS.search(text): return lambda at: False
+    bare = COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), text)   # comments blanked, every offset kept
+
+    def live(at):
+        if bare[at] != text[at]: return False
+        lo = max(at - 4000, 0)   # Limit: a tag, rule or object that starts further back is not seen, so its colour is listed
+        near = plain = bare[lo:at]
+        while "`" in plain and (less := re.sub(r"\$\{[^{}]*\}", "", plain)) != plain: plain = less   # ${...} may hold a template of its own
+        if re.search(r"-\[[^\]\s]*\Z", near) or TEMPLATE.search(plain) or re.search(r"\.style\.\w+\s*=\s*[\"'`][^\"'`\n]*\Z", near): return True
+        style = bare.rfind("<style", 0, at)
+        if style > bare.rfind("</style", 0, at): return True
+        for tag in reversed(list(re.finditer(r"<[A-Za-z][\w.-]*(?=[\s/])", near))):
+            name = attribute(bare, lo + tag.end(), at)
+            if name: return tag[0].lower() not in ("<link", "<meta", "<font") and re.sub(r"^(?::|v-bind:)", "", name.lower()).split(":")[0] in STYLED
+        depth = 0
+        for b in reversed(list(re.finditer(r"[{}]", near))):   # outwards through the objects around it
+            depth += 1 if b[0] == "}" else -1
+            if depth >= 0: continue
+            depth, head = 0, near[:b.start()]
+            m = DECLARED.search(head[-200:])
+            if m: return bool(re.search(r"(?:styles?|sx|css)\Z", m[1], re.I) or "CSSProperties" in (m[2] or ""))
+            if re.search(r"\b(?:css|stylex\.create)\(\s*\Z", head): return True
+            if re.search(r"(?:\)|=>)\s*\Z", head): return False   # a function's body
+        return False
+    return live
+
+
 def rewrite(f, line):
-    """Applies `line` to every line of `f` and writes it back only when the text changed. A file that is not UTF-8 is left
-    as it is (its places stay listed): decoding it loosely and writing it back would drop the characters it could not read."""
+    """Applies `line` to every line of `f`, with live(at) for that line (see works), and writes it back only when the text
+    changed. A file that is not UTF-8 is left as it is (its places stay listed): decoding it loosely and writing it back
+    would drop the characters it could not read."""
     try:
         text = f.read_bytes().decode("utf-8")
     except UnicodeDecodeError:
         return
-    new = "".join(line(l) for l in text.splitlines(keepends=True))
+    live, new, at = works(f, text), [], 0
+    for l in text.splitlines(keepends=True):
+        new.append(line(l, lambda i, at=at: live(at + i))); at += len(l)
+    new = "".join(new)
     if new != text: f.write_bytes(new.encode("utf-8"))
 
 
@@ -210,18 +287,18 @@ def fix(hits, old, pick, assign=None):
     """Writes var() of the token over each hit that `pick` settles, outside stylesheets -> {token: places written}."""
     done = {}
     for f in sorted({h[0] for h in hits if h[0].suffix not in SHEETS}):
-        def line(text):
+        def line(text, live):
             if "drift-ok" in text: return text
             def one(m):
                 c = find(m[0], old)
                 word = c and reads(text[:m.start()])
                 named = assign and word and next((t for (a, tol), t in assign.items() if max(abs(x - y) for x, y in zip(a, c)) <= tol), None)   # rgb() or oklch() a step off still names it
                 name = named if named and word in named.split("-") else c and word and pick(c, word)
+                name = name and live(m.start()) and name
                 if name: done[name] = done.get(name, 0) + 1
                 return f"var({name})" if name else m[0]
             return COLOUR.sub(one, text)
-        # Limit: the property is read from the same line as the colour. A value split over lines, or a colour that a script
-        # hands to something that cannot read var() (canvas), is not seen as such; the edits are printed, check them with git diff.
+        # Limit: the property is read from the same line as the colour: a value split over lines stays listed.
         rewrite(f, line)
     return done
 
@@ -395,7 +472,7 @@ def fix_lengths(hits, looked, known):
     stylesheets -> {token: places written}. A shorthand with several values is left: which value is which side is its own."""
     done = {}
     for f in sorted({h[0] for h in hits if h[0].suffix not in SHEETS}):
-        def line(text):
+        def line(text, live):
             if "drift-ok" in text: return text
             def one(m):
                 v = float(m[1]) * (16 if m[2].lower() == "rem" else 1)
@@ -405,6 +482,7 @@ def fix_lengths(hits, looked, known):
                     decl = re.split(r"[;\"'`{}]", text[text.rfind(":", 0, m.start()) + 1:].lstrip().lstrip("\"'`"))[0]
                     if len(re.sub(r"!\s*important", "", decl, flags=re.I).split()) != 1: ok = set()
                 name = ok and pick_length(text, m.start(), ok, known)
+                name = name and live(m.start()) and name
                 if name: done[name] = done.get(name, 0) + 1
                 return ("length:" if text[:m.start()].endswith("text-[") else "") + f"var({name})" if name else m[0]
             return LENGTH.sub(one, text)
@@ -599,19 +677,24 @@ def write(rows, token):
 def moved_part(dirs, own, moves, files, named, names):
     """Lists what each moved rule left behind, by element; --as with --on writes the elements named first. -> places left."""
     found, left = copies(dirs, own, moves, files), 0
-    take = {k: [r for r in found[k] if r[0].suffix not in SHEETS and any(on(n, r[5]) for n in names)] for k in moves if named.get(k[0]) == k[2]}
+    lives = {}
+    def live(f, at):
+        if f not in lives: lives[f] = works(f, f.read_bytes().decode(errors="ignore"))
+        return lives[f](at)
+    take = {k: [r for r in found[k] if r[0].suffix not in SHEETS and any(on(n, r[5]) for n in names) and live(*r[:2])] for k in moves if named.get(k[0]) == k[2]}
     done = write([r for rows in take.values() for r in rows], next(iter(named.values()))) if take else set()   # --on goes with one --as: one token
     wrote = {k: sum(r[:2] in done for r in rows) for k, rows in take.items()}
-    if done: found = copies(dirs, own, moves, edited_again(files))
+    if done: found = copies(dirs, own, moves, edited_again(files)); lives.clear()
+    can = lambda r: r[0].suffix not in SHEETS and live(*r[:2])   # --as can write it: only then is a command offered
     hexa = lambda c: "#" + "".join(f"{x:02x}" for x in (c[:3] if c[3] == 255 else c))
     def show(rows, most):
         groups = {}
-        for r in rows: groups.setdefault((r[4] or "(no element: a value in a script)") + " (stylesheet, by hand)" * (r[0].suffix in SHEETS), []).append(r)
+        for r in rows: groups.setdefault((r[4] or "(no element: a value in a script)") + (" (stylesheet, by hand)" if r[0].suffix in SHEETS else " (var() may not work here)" * (not can(r))), []).append(r)
         for label, at in sorted(groups.items(), key=lambda g: -len(g[1]))[:most]: print(f"  {len(at)} on {label}  {', '.join(f'{os.path.relpath(r[0])}:{r[3]}' for r in at[:3])}{' ...' * (len(at) > 3)}")
         if len(groups) > most: print(f"  and {sum(sorted(map(len, groups.values()))[:-most])} on {len(groups) - most} more elements or rules")
     for k, rows_ in moves.items():
         c, _, to = k
-        if k in wrote: print(f"drift: --as wrote var({to}) in {wrote[k]} places on the elements --on names. They take the look the moved rule has now. Keep these edits.")
+        if k in wrote: print(f"drift: --as wrote var({to}) in {wrote[k]} places on the elements --on names." + (" They take the look the moved rule has now. Keep these edits." if wrote[k] else " None of them holds the colour in a place where var() works: do not run it again."))
         if not found[k]: continue
         left += len(found[k])
         needs = [simple(r[1]) for r in rows_]
@@ -620,7 +703,7 @@ def moved_part(dirs, own, moves, files, named, names):
         for r in found[k]: (its if any(n and on(n, r[5]) for n in needs) else rest).append(r)
         f, sel, frm, around = rows_[0]
         print(f"drift: {', '.join(dict.fromkeys(r[1] for r in rows_))}{' inside ' + ' '.join(around) if around else ''} in {os.path.relpath(f)} read {frm} and reads {to} now. {len(found[k])} places hold the colour it had ({hexa(c)}) and do not follow it.")
-        ready = its and len(plain) == len(rows_) and any(r[0].suffix not in SHEETS for r in its)
+        ready = its and len(plain) == len(rows_) and any(can(r) for r in its)
         if ready or k in wrote:
             if its: print(f" On the element the rule names, {len(its)}:"); show(its, 20)
             if rest: print(f" On other elements, {len(rest)}. Each may still belong to {frm}: leave it unless you know that the moved rule styles it."); show(rest, 5 if its else 20)
@@ -628,7 +711,7 @@ def moved_part(dirs, own, moves, files, named, names):
             print(f" By element. The rule alone does not show which of these it styles, and the others may still belong to {frm}: open one place of each and check."); show(found[k], 20)
         flags = " ".join(f"--on '{x}'" for x in dict.fromkeys(plain)) if ready else "--on '<element>'"
         if ready: print(f"To give the element the rule names its new look: python3 drift.py --as '{hexa(c)}={to}' {flags}")
-        elif all(r[0].suffix in SHEETS for r in found[k]): print(f"Read each: where the moved rule styles it, write var({to}) there by hand.")
+        elif not any(can(r) for r in found[k]): print(f"Read each: where the moved rule styles it and the value ends up in CSS, write var({to}) there by hand. Leave the others and name them in your report.")
         elif k not in wrote: print(f"Name every element the moved rule styles: python3 drift.py --as '{hexa(c)}={to}' {flags} (a tag, class or attribute; repeat --on for each). Where it styles only some places of an element, write var({to}) there by hand.")
     return left
 
@@ -642,7 +725,7 @@ def project(root):
 
 
 def scan(dirs, old, own):
-    """-> ([(file, line number, text as written, colour)], files searched)."""
+    """-> ([(file, line number, text as written, colour, var() works there or it is a stylesheet)], files searched)."""
     hits, files = [], 0
     for d in dirs:
         for at, subs, names in os.walk(d):
@@ -650,10 +733,33 @@ def scan(dirs, old, own):
             for f in sorted(Path(at) / n for n in names):
                 if f.suffix not in EXT or f.resolve() in own: continue
                 files += 1
-                for n, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
+                text, live, start = f.read_text(errors="ignore"), None, 0
+                for n, line in enumerate(text.splitlines(keepends=True), 1):
+                    at, start = start, start + len(line)
                     if "drift-ok" in line: continue
-                    hits += [(f, n, m[0], find(m[0], old)) for m in COLOUR.finditer(line) if find(m[0], old)]
+                    for m in COLOUR.finditer(line):
+                        c = find(m[0], old)
+                        if not c: continue
+                        live = live or works(f, text)
+                        hits.append((f, n, m[0], c, f.suffix in SHEETS or live(at + m.start())))
     return hits, files
+
+
+def elsewhere(dirs, old):
+    """-> [(file, line numbers)]: files of a type this does not read by property (OTHER) that hold a colour of `old`. Token files
+    are left out: anything with a "$value", and the folders and documents of a GTC token tree."""
+    out = []
+    for d in dirs:
+        for at, subs, names in os.walk(d):
+            tree = {"global", "theme"} <= set(subs)
+            subs[:] = sorted(s for s in subs if s not in SKIP and not s.startswith(".") and not (tree and s in ("global", "theme", "component")))
+            for f in sorted(Path(at) / n for n in names):
+                if f.suffix not in OTHER or f.name == "package-lock.json" or tree and f.suffix == ".md": continue
+                text = f.read_text(errors="ignore")
+                if '"$value"' in text: continue
+                n = [i for i, line in enumerate(text.splitlines(), 1) if "drift-ok" not in line for m in COLOUR.finditer(line) if find(m[0], old)]
+                if n: out.append((f, n))
+    return out
 
 
 def earlier(root, old):
@@ -718,6 +824,12 @@ def tokens_part(root, dirs, old, everything, fixing, assign):
         return 0
     own = {tokens.resolve(), Path(__file__).resolve(), Path(old or tokens).resolve()}   # an --old file is not source
     code = colour_part(dirs, own, listed, shared, now, before, source, everything, fixing, named) if listed or shared else 0
+    also = elsewhere(dirs, listed) if listed and code != 2 else []   # Limit: only colours no unchanged token holds, or every white in a .json is named
+    if also:
+        print(f"drift: {sum(len(n) for _, n in also)} more places in {len(also)} files of a type this does not read hold a colour you changed. They are never written. Read them:")
+        for f, n in also[:20]: print(f"  {os.path.relpath(f)}:{', '.join(map(str, n[:5]))}{' ...' * (len(n) > 5)}")
+        if len(also) > 20: print(f"  and {len(also) - 20} more files")
+        code = code or 3
     if looked:
         if not (listed or shared): print(f"drift: compared with {source}; no colour token differs")
         length_part(dirs, looked, own, components(now), fixing)
@@ -739,12 +851,13 @@ def colour_part(dirs, own, listed, shared, now, before, source, everything, fixi
         return 2
     sure, maybe = [h for h in hits if h[3] in listed], [h for h in hits if h[3] not in listed]
     hexa = lambda c: "#" + "".join(f"{x:02x}" for x in (c[:3] if c[3] == 255 else c))
+    note = "  var() may not work here"
     def show(rows, held):
-        for f, n, text, c in rows:
+        for f, n, text, c, live in rows:
             names = sorted(held[c], key=lambda t: (t.startswith("--global"), not t.startswith("--theme"), t))
             names = [t for t in names if not t.startswith("--global")] or names
             same = "" if colour(text)[0] == c and text.startswith("#") else f" = {hexa(c)}"
-            print(f"  {os.path.relpath(f)}:{n}  {text}{same}  was {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
+            print(f"  {os.path.relpath(f)}:{n}  {text}{same}  was {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}{note * (not live)}")
     if sure:
         print(f"drift: {len(sure)} hand-written colours in {len({h[0] for h in sure})} files repeat a token you changed or added. The change does not reach them.")
         show(sure, listed)
@@ -760,13 +873,15 @@ def colour_part(dirs, own, listed, shared, now, before, source, everything, fixi
             names = sorted(t for t in shared[c] if not t.startswith("--global")) or sorted(shared[c])
             print(f"  {hexa(c)}  {len(rows)} places in {len({h[0] for h in rows})} files  may be {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}")
             # Limit: 20 places per colour, so a repointed white stays short. One example place read as the whole answer; raise or drop the cap if 20 hides too much.
-            for f, n, text, _ in rows if everything else rows[:20]: print(f"    {os.path.relpath(f)}:{n}  {text}")
+            for f, n, text, _, live in rows if everything else rows[:20]: print(f"    {os.path.relpath(f)}:{n}  {text}{note * (not live)}")
             if not everything and len(rows) > 20: print(f"    and {len(rows) - 20} more: python3 drift.py --all")
         print("Read every place. Where it stands for the token named, write var() of that token there. Leave a place that stands for something else.")
-        ex = next(iter(sorted({h[3] for h in maybe}, key=lambda c: -sum(h[3] == c for h in maybe))))
-        print(f"Where every copy of a colour stands for one token, name it once: python3 drift.py --as '{hexa(ex)}=<token>' writes var() of it over each copy whose property fits that token (color for a text token, background for a surface one).")
-    if hits and not fixing:
-        print("`python3 drift.py --fix` writes var() of the token for you where the property the colour sits under leaves one token to choose. It edits markup and component files, never a stylesheet: read those places yourself.")
+        ex = next(iter(sorted({h[3] for h in maybe if h[4] and h[0].suffix not in SHEETS}, key=lambda c: -sum(h[3] == c for h in maybe))), None)
+        if ex: print(f"Where every copy of a colour stands for one token, name it once: python3 drift.py --as '{hexa(ex)}=<token>' writes var() of it over each copy whose property fits that token (color for a text token, background for a surface one).")
+    if not all(h[4] for h in hits):
+        print("Where a line says var() may not work: a script, a test, an e-mail or a comment holds the colour. Write var() there only if the value ends up in CSS. Otherwise leave it and name it in your report.")
+    if any(h[4] for h in hits) and not fixing:
+        print("`python3 drift.py --fix` writes var() of the token for you where the property the colour sits under leaves one token to choose. It edits markup and component files where var() works, never a stylesheet: read the other places yourself.")
     if not hits:
         print("drift: no hand-written copy of a changed token's colour was found")
     return 1 if sure else 3 if maybe else 0
