@@ -1,0 +1,35 @@
+name: benchmark
+# Follows BENCHMARK.md on a clean Linux machine. Free: it grades recorded runs and never starts a paid agent.
+on:
+  pull_request:
+    paths: ["benchmark/**", ".github/workflows/benchmark.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: benchmark
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: download the products and recorded runs, verify the checksum
+        run: node bench.mjs setup
+      - run: node bench.mjs score
+      - name: the grader fails untouched products and repeats recorded verdicts
+        run: node bench.mjs check --systems gtc,shadcn
+      - name: every system builds and gets its recorded verdict
+        run: node bench.mjs recheck --tasks card
+      - name: any-agent route, with a recorded diff in place of the agent
+        run: |
+          dir=$(node bench.mjs prepare --systems gtc --tasks primary --skills .agents/skills | sed -n 3p)
+          git -C "$dir" apply --whitespace=nowarn "$PWD/data/diffs/gtc-primary-01.patch"
+          node bench.mjs grade "$dir" --model recorded-diff | tee grade.txt
+          grep -q '^PASS' grade.txt
