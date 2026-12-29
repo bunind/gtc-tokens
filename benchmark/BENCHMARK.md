@@ -30,6 +30,8 @@ node bench.mjs setup
 
 `setup` downloads the products and all recorded runs (8 MB) from the `benchmark-v1` release, and unpacks them only if the checksum matches `data.sha256`.
 
+If `/tmp/bench-runs` is already in use, set `BENCH_RUNS` to an empty folder.
+
 There are three ways to go from here.
 
 ### 1. Check the recorded runs, free
