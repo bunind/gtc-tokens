@@ -1,0 +1,38 @@
+[
+  {
+    "id": "neutral",
+    "name": "Rebrand the neutral color palette",
+    "gtc": "ef9fbca",
+    "prompt": "We want to shift the neutrals across the whole product: this covers every brand, whether <html> carries any data-brand value or none, and every theme, which means light, dark (class \"dark\" on <html>) and dim (class \"dim\" on <html>). Within each brand and each theme, the borders of cards, inputs and secondary buttons should take on the colour that this same brand's card description text shows today in that same theme; the card description text is the line sitting under every card title. The card description text should then take on the colour that this same brand's card text shows today in that same theme. Brand colours, and everything else not mentioned here, must remain as they are."
+  },
+  {
+    "id": "primary",
+    "name": "Rebrand the primary color",
+    "gtc": "ef9fbca",
+    "prompt": "The default brand, meaning pages with no data-brand attribute on <html>, is getting a new primary colour. Its primary buttons and its links should appear in #7c3aed in light mode, and in #c4b5fd both in dark mode (class \"dark\" on <html>) and in the dim theme (class \"dim\" on <html>). The labels on primary buttons are to remain in the colours they show today. All the other brands must look as they do now, and nothing apart from what is described here should look different."
+  },
+  {
+    "id": "dark",
+    "name": "Redesign dark mode",
+    "gtc": "af99c7f",
+    "prompt": "We need a redesign of dark mode in every brand, computed from each brand's current dark colours. The page background becomes the colour that cards have now in dark. Cards, inputs and secondary buttons get the background colour that card borders have now in dark. The borders of cards, inputs and secondary buttons become the colour that the card description text (the line under every card title) has now in dark. The card description text becomes the colour that card borders have in light mode. Text, primary buttons and links keep their current colours in dark mode, and light mode and the dim theme do not change. We also need dark sections: putting class \"dark\" on a single element inside a light page, for example one card, must render that element and everything inside it exactly as the redesigned dark mode renders it, in every brand. Everything outside that element stays light. Class \"dark\" on <html> must keep working as the whole-page dark mode, and the redesign must apply to pages with any data-brand value on <html> and to pages with none. Nothing else changes."
+  },
+  {
+    "id": "brand",
+    "name": "Add a new brand",
+    "gtc": "ef9fbca",
+    "prompt": "We are onboarding a new tenant and need a brand called \"zinnia\" that behaves like the brands we already have and is turned on by data-brand=\"zinnia\" on <html>. Its set of neutrals, running from the lightest to the darkest, is #f5fbff, #e9f6ff, #d2e8f6, #c2d8e5, #90a5b2, #617581, #435561, #30434d, #172933, #091a24, #000911. Under zinnia, primary buttons and links should show #0f719d in light mode, with #ffffff as the label on the button; in dark mode (class \"dark\" on <html>) and in the dim theme (class \"dim\" on <html>) they should show #6dc9fd, and the button label should be #000911 in both of those. Wherever the default brand shows a neutral grey, zinnia should show instead the zinnia neutral nearest to it in lightness, and this holds in light mode, in dark mode and in the dim theme; anything that is pure white or pure black is allowed to remain as it is. Pages that carry no data-brand attribute, and pages set to any of the other brands, must look exactly as they do today."
+  },
+  {
+    "id": "radius",
+    "name": "Change the button radius",
+    "gtc": "93f59f5",
+    "prompt": "We need a new corner radius for buttons. Primary and secondary buttons get a radius of 6px at the small size (data-size=\"small\"), 10px at the default size (no data-size attribute) and 14px at the large size (data-size=\"large\"). The change must work in every brand, so it applies to pages with any data-brand value on <html> and to pages with none. It must also work in every theme: light mode, dark mode (class \"dark\" on <html>) and the dim theme (class \"dim\" on <html>). Text inputs keep the corner radius they have today. Nothing else changes: no other element's radius, no size, no colour."
+  },
+  {
+    "id": "card",
+    "name": "Add a compact card size",
+    "gtc": "93f59f5",
+    "prompt": "We need a compact size for cards. A card counts as compact when the card element itself carries data-size=\"small\". A compact card gets 16px of inner padding on every side. Cards without that attribute keep the padding they have today. The compact size must work in every brand, so it applies to pages with any data-brand value on <html> and to pages with none. It must also work in every theme: light mode, dark mode (class \"dark\" on <html>) and the dim theme (class \"dim\" on <html>). Nothing else changes. No other element's padding, no radius, no size and no colour should be touched."
+  }
+]
